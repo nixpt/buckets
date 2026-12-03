@@ -547,11 +547,32 @@ pub enum Backend {
 }
 
 fn which(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
+    which_in(name, std::env::var_os("PATH"))
+}
+
+fn which_in(name: &str, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    path.and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|dir| dir.join(name))
             .find(|p| p.is_file())
     })
+}
+
+/// Whether real isolation is available: `bwrap` is on `PATH`.
+///
+/// For callers that must fail closed before doing any work (surfer's
+/// proc_capsule checks it before resolving a toolchain). It is the same
+/// lookup [`try_sandboxed_command`] uses, so `false` here means that call
+/// returns [`SandboxError::BwrapNotFound`] (or proot, if the profile opted in
+/// with [`Fallback::Proot`]). It does not probe the bwrap version: a bwrap
+/// too old for a required flag still fails later, with
+/// [`SandboxError::BwrapTooOld`].
+pub fn sandbox_available() -> bool {
+    sandbox_available_in(std::env::var_os("PATH"))
+}
+
+fn sandbox_available_in(path: Option<std::ffi::OsString>) -> bool {
+    which_in("bwrap", path).is_some()
 }
 
 fn which_bwrap() -> Option<PathBuf> {
@@ -1367,6 +1388,31 @@ mod tests {
     fn clean_env_defaults_path() {
         let env: HashMap<_, _> = clean_env(&HashMap::new(), "/tmp", Vec::new()).into_iter().collect();
         assert_eq!(env.get("PATH").map(String::as_str), Some(DEFAULT_PATH));
+    }
+
+    /// `sandbox_available()` is what a fail-closed caller (surfer's
+    /// proc_capsule) checks before building anything: true only when a
+    /// `bwrap` file is on the given PATH.
+    #[test]
+    fn sandbox_available_follows_bwrap_on_path() {
+        let with = tempfile::tempdir().unwrap();
+        std::fs::write(with.path().join("bwrap"), "").unwrap();
+        let without = tempfile::tempdir().unwrap();
+        let path = |dirs: &[&Path]| Some(std::env::join_paths(dirs).unwrap());
+
+        assert!(sandbox_available_in(path(&[with.path()])));
+        assert!(sandbox_available_in(path(&[without.path(), with.path()])));
+        assert!(!sandbox_available_in(path(&[without.path()])));
+        assert!(!sandbox_available_in(None));
+        // A directory named bwrap is not bwrap.
+        std::fs::create_dir(without.path().join("bwrap")).unwrap();
+        assert!(!sandbox_available_in(path(&[without.path()])));
+    }
+
+    #[test]
+    fn sandbox_available_agrees_with_try_sandboxed_command() {
+        let e = try_sandboxed_command("true", &[], Path::new("/tmp"), &HashMap::new(), &SandboxProfile::default());
+        assert_eq!(sandbox_available(), !matches!(e, Err(SandboxError::BwrapNotFound { .. })));
     }
 
     #[test]
