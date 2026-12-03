@@ -547,11 +547,32 @@ pub enum Backend {
 }
 
 fn which(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
+    which_in(name, std::env::var_os("PATH"))
+}
+
+fn which_in(name: &str, path: Option<std::ffi::OsString>) -> Option<PathBuf> {
+    path.and_then(|paths| {
         std::env::split_paths(&paths)
             .map(|dir| dir.join(name))
             .find(|p| p.is_file())
     })
+}
+
+/// Whether real isolation is available: `bwrap` is on `PATH`.
+///
+/// For callers that must fail closed before doing any work (surfer's
+/// proc_capsule checks it before resolving a toolchain). It is the same
+/// lookup [`try_sandboxed_command`] uses, so `false` here means that call
+/// returns [`SandboxError::BwrapNotFound`] (or proot, if the profile opted in
+/// with [`Fallback::Proot`]). It does not probe the bwrap version: a bwrap
+/// too old for a required flag still fails later, with
+/// [`SandboxError::BwrapTooOld`].
+pub fn sandbox_available() -> bool {
+    sandbox_available_in(std::env::var_os("PATH"))
+}
+
+fn sandbox_available_in(path: Option<std::ffi::OsString>) -> bool {
+    which_in("bwrap", path).is_some()
 }
 
 fn which_bwrap() -> Option<PathBuf> {
