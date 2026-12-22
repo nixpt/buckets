@@ -1937,8 +1937,8 @@ fn cmd_herd(cmd: HerdSubcommand, config: &Config) -> Result<()> {
                 println!("  Create one with: buckets herd deploy <name> --spec <spec> --replicas N -- <cmd>");
             } else {
                 println!(
-                    "{:<20} {:<20} {:<8} {:<14} {}",
-                    "NAME", "SPEC", "REPLICAS", "RUNNING/FAIL", "NET"
+                    "{:<20} {:<20} {:<8} {:<14} NET",
+                    "NAME", "SPEC", "REPLICAS", "RUNNING/FAIL"
                 );
                 println!("{}", "─".repeat(80));
                 for s in herds {
@@ -1981,7 +1981,7 @@ fn cmd_herd(cmd: HerdSubcommand, config: &Config) -> Result<()> {
                     println!("Network:  {net}");
                 }
                 println!();
-                println!("{:<6} {:<10} {:<12} {}", "IDX", "PID", "STATUS", "RESTARTS");
+                println!("{:<6} {:<10} {:<12} RESTARTS", "IDX", "PID", "STATUS");
                 println!("{}", "─".repeat(45));
                 for inst in &instances {
                     println!(
@@ -2011,7 +2011,7 @@ fn cmd_herd(cmd: HerdSubcommand, config: &Config) -> Result<()> {
                 println!("Network:  {net}");
             }
             println!();
-            println!("{:<6} {:<10} {:<12} {}", "IDX", "PID", "STATUS", "RESTARTS");
+            println!("{:<6} {:<10} {:<12} RESTARTS", "IDX", "PID", "STATUS");
             println!("{}", "─".repeat(45));
             for inst in &state.instances {
                 println!(

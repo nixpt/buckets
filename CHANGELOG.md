@@ -2,9 +2,17 @@
 
 ## Unreleased
 
-### Security — sandbox hardening (BUCKETS-17)
+### Security: zandbox 0.2 (#25)
 
-Requires **zandbox 0.1.0** (crates.io).
+- Now requires **zandbox 0.2.0**. zandbox 0.1.x is affected by
+  GHSA-3f3h-pqxc-9g5q.
+- With `--memory`/`--pids`/`--cpu`, descriptors above 2 inherited from the
+  caller (a make jobserver, for example) no longer reach the program: zandbox
+  marks them close-on-exec. Runs without limits are unchanged.
+- zandbox 0.2's new-session default is turned off; `bwrap --new-session` still
+  decides this, so `shell` keeps its terminal.
+
+### Security — sandbox hardening (BUCKETS-17)
 
 - **Fail closed.** Without `bwrap`, `run`/`shell`/`build`/`gui`/`site`/
   `session`/Bucketfile `RUN` refuse with an error naming the fix, instead of
