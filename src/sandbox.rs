@@ -715,6 +715,19 @@ impl SandboxChild {
     }
 }
 
+/// The zandbox profile applied in the `bwrap` child, before limits are added.
+///
+/// `new_session(false)`: sessions are bwrap's `--new-session` to decide. A
+/// `setsid` here would take `shell` off its terminal, and fails outright for
+/// the process-group leader [`unsandboxed`] makes for its timeout.
+///
+/// zandbox marks every inherited descriptor above 2 close-on-exec, so none of
+/// the caller's reaches a limited run. [`install_pre_exec`] clears the flag on
+/// the seccomp memfd afterwards, so that one needs no `keep_fd`.
+fn cgroup_profile() -> zandbox::Profile {
+    zandbox::Profile::new().strict(true).new_session(false)
+}
+
 /// Resolve the cgroup parent and prepare the zandbox cgroup (strict).
 fn prepare_cgroup(limits: &Limits) -> Result<Option<Arc<CgroupHold>>, SandboxError> {
     if !limits.needs_cgroup() {
@@ -726,8 +739,8 @@ fn prepare_cgroup(limits: &Limits) -> Result<Option<Arc<CgroupHold>>, SandboxErr
         .or_else(|| std::env::var_os("BUCKETS_CGROUP_PARENT").map(PathBuf::from))
         .ok_or(SandboxError::NoCgroupParent)?;
     // Only cgroup limits: no namespaces / caps / landlock / seccomp, so
-    // `apply_in_child` does exactly one thing — write 0 to cgroup.procs.
-    let mut p = zandbox::Profile::new().cgroup_parent(parent).strict(true);
+    // `apply_in_child` seals descriptors and writes 0 to cgroup.procs.
+    let mut p = cgroup_profile().cgroup_parent(parent);
     if let Some(m) = limits.memory_bytes {
         p = p.memory_max(m);
     }
@@ -764,10 +777,13 @@ fn install_pre_exec(
         return;
     }
     // SAFETY: the closure only issues async-signal-safe syscalls on data
-    // prepared before fork (zandbox's apply_in_child guarantees the same).
+    // prepared before fork. It runs in the freshly forked, single-threaded
+    // child that std then execs (or exits), which is what zandbox's
+    // `apply_in_child` requires; with no PID namespace it does not fork again.
     unsafe {
         cmd.pre_exec(move || {
             if let Some(cg) = &cgroup {
+                // Already inside the outer `unsafe` block.
                 cg.0.apply_in_child().map_err(io::Error::from)?;
             }
             if let Some(fd) = &seccomp_fd {
@@ -1855,5 +1871,50 @@ mod live {
         let o = sb.status().unwrap();
         assert!(o.status.success());
         assert!(!cg.exists(), "per-run cgroup left behind: {}", cg.display());
+    }
+
+    /// `install_pre_exec` with a zandbox hold that has no cgroup, so the
+    /// hook runs for real without a delegated cgroup directory.
+    fn hooked_sh(script: &str, seccomp: Option<Arc<std::os::fd::OwnedFd>>) -> Command {
+        let hold = Arc::new(CgroupHold(cgroup_profile().prepare().unwrap()));
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", script]);
+        install_pre_exec(&mut cmd, Some(hold), seccomp);
+        cmd
+    }
+
+    #[test]
+    fn pre_exec_hands_over_the_seccomp_fd_and_no_other() {
+        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+        let memfd = Arc::new(memfd_with(b"filter-bytes").unwrap());
+        let file = std::fs::File::open("/dev/null").unwrap();
+        // SAFETY: F_DUPFD returns a new, inheritable descriptor we own.
+        let leak = unsafe {
+            let fd = libc::fcntl(file.as_raw_fd(), libc::F_DUPFD, 200);
+            assert!(fd >= 200);
+            OwnedFd::from_raw_fd(fd)
+        };
+        let script = format!(
+            "test ! -e /proc/self/fd/{} && cat /proc/self/fd/{}",
+            leak.as_raw_fd(),
+            memfd.as_raw_fd()
+        );
+        let out = hooked_sh(&script, Some(memfd.clone())).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        assert_eq!(out.stdout, b"filter-bytes");
+    }
+
+    #[test]
+    fn pre_exec_leaves_the_session_alone() {
+        // SAFETY: trivial getter.
+        let sid = unsafe { libc::getsid(0) }.to_string();
+        for group_leader in [false, true] {
+            let mut cmd = hooked_sh("cut -d' ' -f6 /proc/$$/stat", None);
+            if group_leader {
+                cmd.process_group(0);
+            }
+            let out = cmd.output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), sid, "{out:?}");
+        }
     }
 }
