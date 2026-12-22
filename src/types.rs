@@ -72,7 +72,7 @@ impl PackageReq {
 
                 // If it's a bare number (e.g. "20" or "3.11"), treat as caret "^20"
                 if cs.chars().all(|c| c.is_ascii_digit() || c == '.')
-                    && !cs.contains(|c: char| matches!(c, '^' | '~' | '>' | '<' | '='))
+                    && !cs.contains(['^', '~', '>', '<', '='])
                 {
                     VersionReq::parse(&format!("^{cs}"))?
                 } else {
