@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security — dependency advisories
+
+- `Cargo.lock`: rustls 0.23.49, rustls-webpki 0.103.17, webpki-roots 1.0.12,
+  url 2.5.9 (with form_urlencoded 1.2.3), serde_json 1.0.157. Clears 10
+  RustSec advisories; no manifest changes.
+
 ### Security — sandbox hardening (BUCKETS-17)
 
 Requires **zandbox 0.1.0** (crates.io).
