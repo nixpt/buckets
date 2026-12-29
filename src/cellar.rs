@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use semver::Version;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use crate::config::Config;
 use crate::types::{dist_version_string, Installation, Package};
@@ -108,7 +108,7 @@ pub fn update_version_symlinks(config: &Config, project: &str, installed: &Versi
 
 /// Create or update a relative symlink at `project_dir/<name>` pointing
 /// to `v<version>`.
-fn create_symlink(project_dir: &PathBuf, name: &str, version: &Version) -> Result<()> {
+fn create_symlink(project_dir: &Path, name: &str, version: &Version) -> Result<()> {
     let link_path = project_dir.join(name);
     let target = format!("v{}", dist_version_string(version));
 

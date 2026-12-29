@@ -43,7 +43,7 @@ shlex = "1"
 libc = "0.2"
 # Sandbox hardening (BUCKETS-17): cgroup v2 limits joined in the bwrap
 # process's pre_exec, and the seccomp BPF program handed to bwrap --seccomp.
-zandbox = "0.1.0"
+zandbox = "0.2.0"
 # Sibling peer repo — only pulled in by the opt-in `buildsched` feature above.
 buildsched = { path = "../buildsched", optional = true }
 

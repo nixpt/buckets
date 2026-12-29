@@ -187,8 +187,6 @@ impl HerdController {
 
         // Verify buck-net exists before spawning
         if let Some(ref net) = spec.net {
-            let net_ns = format!("/proc");
-            let _ = net_ns; // checked at spawn time via load
             eprintln!("▶ herd '{}' will use buck-net '{}'", spec.name, net);
         }
 

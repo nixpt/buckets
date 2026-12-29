@@ -421,6 +421,7 @@ pub fn install(config: &Config, pkg: &Package) -> Result<Installation> {
         .read(true)
         .write(true)
         .create(true)
+        .truncate(false)
         .open(&lock_path)
         .with_context(|| format!("Failed to open lock file: {}", lock_path.display()))?;
 
@@ -644,6 +645,7 @@ edition = "2021"
                 .read(true)
                 .write(true)
                 .create(true)
+                .truncate(false)
                 .open(&lock_path)
                 .unwrap();
             let mut lock = fd_lock::RwLock::new(file);
@@ -671,6 +673,7 @@ edition = "2021"
             .read(true)
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&lock_path)
             .unwrap();
         let mut lock = fd_lock::RwLock::new(file);
@@ -744,8 +747,10 @@ edition = "2021"
             return;
         }
         let tempdir = tempfile::tempdir().unwrap();
-        let mut config = Config::default();
-        config.cache_dir = tempdir.path().to_path_buf();
+        let config = Config {
+            cache_dir: tempdir.path().to_path_buf(),
+            ..Config::default()
+        };
 
         let pkg = Package {
             project: "pypi:six".into(),
@@ -779,8 +784,10 @@ edition = "2021"
             return;
         }
         let tempdir = tempfile::tempdir().unwrap();
-        let mut config = Config::default();
-        config.cache_dir = tempdir.path().to_path_buf();
+        let config = Config {
+            cache_dir: tempdir.path().to_path_buf(),
+            ..Config::default()
+        };
 
         let pkg = Package {
             project: "npm:is-number".into(),
@@ -807,8 +814,10 @@ edition = "2021"
             return;
         }
         let tempdir = tempfile::tempdir().unwrap();
-        let mut config = Config::default();
-        config.cache_dir = tempdir.path().to_path_buf();
+        let config = Config {
+            cache_dir: tempdir.path().to_path_buf(),
+            ..Config::default()
+        };
         let index = crate::index::Index::builtin();
 
         let specs = vec!["pypi:six@1.16.0".into(), "npm:is-number@7.0.0".into()];
