@@ -3,12 +3,13 @@
 //! rename it into the cache (crash-safe — a killed download never leaves a
 //! half-extracted directory `is_installed` would mistake for complete).
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::fs;
 
 use crate::cellar;
 use crate::config::Config;
+use crate::lang_install;
 use crate::types::{dist_version_string, Installation, Package};
 
 fn read_package_json_bin(source_dir: &Path) -> Option<Vec<(String, String)>> {
@@ -189,170 +190,6 @@ fn install_pantry_override(
     install_local_dir(config, pkg, &source_dir, ovr.provides.as_deref())
 }
 
-fn install_cargo(config: &Config, pkg: &Package) -> Result<Installation> {
-    let version_str = dist_version_string(&pkg.version);
-    let target_dir = config.version_dir(&pkg.project, &version_str);
-    let crate_name = pkg.project.strip_prefix("cargo:")
-        .context("Missing cargo: prefix")?;
-
-    eprintln!("↓ compiling cargo package {crate_name} v{version_str}...");
-
-    let status = std::process::Command::new("cargo")
-        .arg("install")
-        .arg(crate_name)
-        .arg("--version")
-        .arg(&version_str)
-        .arg("--root")
-        .arg(&target_dir)
-        .status()
-        .context("Failed to run 'cargo install'. Is cargo installed on the host?")?;
-
-    if !status.success() {
-        bail!("'cargo install' failed for {crate_name} v{version_str}");
-    }
-
-    // Create version symlinks (v*, v<major>, v<major.minor>)
-    cellar::update_version_symlinks(config, &pkg.project, &pkg.version)?;
-
-    eprintln!("✓ cached cargo package {} v{}", pkg.project, version_str);
-
-    Ok(Installation {
-        pkg: pkg.clone(),
-        path: target_dir,
-    })
-}
-
-fn which_bin(name: &str) -> Option<PathBuf> {
-    std::env::var_os("PATH").and_then(|paths| {
-        for dir in std::env::split_paths(&paths) {
-            let p = dir.join(name);
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-        None
-    })
-}
-
-fn write_installed_marker(target_dir: &Path, source: &str, name: &str, version: &str) -> Result<()> {
-    fs::write(
-        target_dir.join(cellar::INSTALLED_MARKER),
-        format!("source={source}\npkg={name}\nver={version}\n"),
-    )
-    .with_context(|| format!("Failed to write install marker in {}", target_dir.display()))
-}
-
-/// Install a PyPI package via `uv pip install --target` (preferred) or
-/// `python -m pip install --target`. Layout matches Flame's historical
-/// lang cellar so a later flame thin-adapter can bind the same tree.
-fn install_pypi(config: &Config, pkg: &Package) -> Result<Installation> {
-    let version_str = dist_version_string(&pkg.version);
-    let target_dir = config.version_dir(&pkg.project, &version_str);
-    let name = pkg
-        .project
-        .strip_prefix("pypi:")
-        .context("Missing pypi: prefix")?;
-
-    eprintln!("↓ installing pypi package {name}=={version_str}...");
-
-    if target_dir.exists() {
-        fs::remove_dir_all(&target_dir)
-            .with_context(|| format!("Failed to clean {}", target_dir.display()))?;
-    }
-    fs::create_dir_all(&target_dir)
-        .with_context(|| format!("Failed to create {}", target_dir.display()))?;
-
-    let requirement = format!("{name}=={version_str}");
-    pypi_install_target(&requirement, &target_dir)?;
-    write_installed_marker(&target_dir, "pypi", name, &version_str)?;
-    cellar::update_version_symlinks(config, &pkg.project, &pkg.version)?;
-
-    eprintln!("✓ cached pypi package {} v{}", pkg.project, version_str);
-    Ok(Installation {
-        pkg: pkg.clone(),
-        path: target_dir,
-    })
-}
-
-fn pypi_install_target(requirement: &str, target: &Path) -> Result<()> {
-    if which_bin("uv").is_some() {
-        let status = std::process::Command::new("uv")
-            .args(["pip", "install", "--target"])
-            .arg(target)
-            .arg("--python")
-            .arg("python3")
-            .arg(requirement)
-            .status()
-            .context("Failed to spawn uv")?;
-        if status.success() {
-            return Ok(());
-        }
-        bail!("uv pip install exited {status}");
-    }
-
-    let py = if which_bin("python3").is_some() {
-        "python3"
-    } else if which_bin("python").is_some() {
-        "python"
-    } else {
-        bail!("need `uv` or `python3`/`pip` on PATH for pypi: packages");
-    };
-    let status = std::process::Command::new(py)
-        .args(["-m", "pip", "install", "--target"])
-        .arg(target)
-        .arg(requirement)
-        .status()
-        .with_context(|| format!("Failed to spawn {py} -m pip"))?;
-    if status.success() {
-        Ok(())
-    } else {
-        bail!("pip install exited {status}");
-    }
-}
-
-/// Install an npm package via `npm install --prefix`.
-fn install_npm(config: &Config, pkg: &Package) -> Result<Installation> {
-    let version_str = dist_version_string(&pkg.version);
-    let target_dir = config.version_dir(&pkg.project, &version_str);
-    let name = pkg
-        .project
-        .strip_prefix("npm:")
-        .context("Missing npm: prefix")?;
-
-    if which_bin("npm").is_none() {
-        bail!("npm not on PATH — required for npm: packages");
-    }
-
-    eprintln!("↓ installing npm package {name}@{version_str}...");
-
-    if target_dir.exists() {
-        fs::remove_dir_all(&target_dir)
-            .with_context(|| format!("Failed to clean {}", target_dir.display()))?;
-    }
-    fs::create_dir_all(&target_dir)
-        .with_context(|| format!("Failed to create {}", target_dir.display()))?;
-
-    let req = format!("{name}@{version_str}");
-    let status = std::process::Command::new("npm")
-        .args(["install", "--prefix"])
-        .arg(&target_dir)
-        .arg(&req)
-        .status()
-        .context("Failed to spawn npm")?;
-    if !status.success() {
-        bail!("npm install exited {status}");
-    }
-
-    write_installed_marker(&target_dir, "npm", name, &version_str)?;
-    cellar::update_version_symlinks(config, &pkg.project, &pkg.version)?;
-
-    eprintln!("✓ cached npm package {} v{}", pkg.project, version_str);
-    Ok(Installation {
-        pkg: pkg.clone(),
-        path: target_dir,
-    })
-}
-
 fn map_download_ureq_error(err: ureq::Error, url: &str, project: &str) -> anyhow::Error {
     match err {
         ureq::Error::Status(404, _) => {
@@ -388,14 +225,8 @@ pub fn install(config: &Config, pkg: &Package) -> Result<Installation> {
     if pkg.project.starts_with("path:") {
         return install_path(config, pkg);
     }
-    if pkg.project.starts_with("cargo:") {
-        return install_cargo(config, pkg);
-    }
-    if pkg.project.starts_with("pypi:") {
-        return install_pypi(config, pkg);
-    }
-    if pkg.project.starts_with("npm:") {
-        return install_npm(config, pkg);
+    if lang_install::is_lang_package(&pkg.project) {
+        return lang_install::install(config, pkg, &[]);
     }
     let version_str = dist_version_string(&pkg.version);
     let project_dir = config.project_dir(&pkg.project);
@@ -473,30 +304,55 @@ pub fn install(config: &Config, pkg: &Package) -> Result<Installation> {
 /// Install multiple packages concurrently using a thread pool.
 ///
 /// Returns installations in the same order as the input packages.
+#[allow(dead_code)] // library API; the CLI goes through `resolve`
 pub fn install_multi(config: &Config, packages: &[Package]) -> Result<Vec<Installation>> {
-    if packages.is_empty() {
-        return Ok(Vec::new());
-    }
+    install_multi_with(config, packages, &[])
+}
 
-    // Use std::thread::scope for safe concurrent downloads
-    let results = std::thread::scope(|s| {
-        let mut handles = Vec::with_capacity(packages.len());
-        for pkg in packages {
-            let config_ref = &*config;
-            handles.push(s.spawn(move || {
-                install(config_ref, pkg)
-            }));
+/// [`install_multi`] for a bucket that already has `installed`.
+///
+/// `npm:`, `pypi:` and `cargo:` packages come last, because they are
+/// installed with the toolchain in the same bucket.
+pub(crate) fn install_multi_with(
+    config: &Config,
+    packages: &[Package],
+    installed: &[Installation],
+) -> Result<Vec<Installation>> {
+    let from_registry = |pkg: &Package| {
+        lang_install::is_lang_package(&pkg.project) && !config.pantry_overrides.contains_key(&pkg.project)
+    };
+    let mut done: Vec<Option<Installation>> = vec![None; packages.len()];
+    let mut toolchain = installed.to_vec();
+    for registry_pass in [false, true] {
+        let toolchain_ref = &toolchain;
+        // Use std::thread::scope for safe concurrent downloads
+        let results = std::thread::scope(|s| {
+            let handles: Vec<_> = packages
+                .iter()
+                .enumerate()
+                .filter(|(_, pkg)| from_registry(pkg) == registry_pass)
+                .map(|(i, pkg)| {
+                    let work = move || {
+                        if registry_pass {
+                            lang_install::install(config, pkg, toolchain_ref)
+                        } else {
+                            install(config, pkg)
+                        }
+                    };
+                    (i, s.spawn(work))
+                })
+                .collect();
+            handles.into_iter().map(|(i, h)| (i, h.join().expect("thread panicked"))).collect::<Vec<_>>()
+        });
+        for (i, result) in results {
+            let installation = result?;
+            if !registry_pass {
+                toolchain.push(installation.clone());
+            }
+            done[i] = Some(installation);
         }
-        handles.into_iter().map(|h| h.join().expect("thread panicked")).collect::<Vec<_>>()
-    });
-
-    // Collect results, returning first error if any
-    let mut installations = Vec::with_capacity(packages.len());
-    for result in results {
-        installations.push(result?);
     }
-
-    Ok(installations)
+    Ok(done.into_iter().flatten().collect())
 }
 
 /// Find the actual root of the extracted content.
@@ -552,6 +408,7 @@ fn rename_contents(src: &Path, dst: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lang_install::which_bin;
 
     /// A pkgx bottle unpacks as `{project}/v{version}/...`. BUCKETS-19:
     /// library-only bottles (mpdecimal, x.org/*, zlib.net) have no `bin/`;
@@ -742,8 +599,8 @@ edition = "2021"
 
     #[test]
     fn test_install_pypi_six() {
-        if which_bin("uv").is_none() && which_bin("python3").is_none() {
-            eprintln!("skip pypi install: no uv/python3");
+        if which_bin("python3").is_none() || !crate::sandbox::sandbox_available() {
+            eprintln!("skip pypi install: no python3 or no bwrap");
             return;
         }
         let tempdir = tempfile::tempdir().unwrap();
@@ -779,8 +636,8 @@ edition = "2021"
 
     #[test]
     fn test_install_npm_is_number() {
-        if which_bin("npm").is_none() {
-            eprintln!("skip npm install: no npm");
+        if which_bin("npm").is_none() || !crate::sandbox::sandbox_available() {
+            eprintln!("skip npm install: no npm or no bwrap");
             return;
         }
         let tempdir = tempfile::tempdir().unwrap();
@@ -807,7 +664,7 @@ edition = "2021"
 
     #[test]
     fn test_resolve_multi_pypi_and_npm() {
-        if which_bin("uv").is_none() && which_bin("python3").is_none() {
+        if which_bin("python3").is_none() || !crate::sandbox::sandbox_available() {
             return;
         }
         if which_bin("npm").is_none() {

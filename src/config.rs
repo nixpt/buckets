@@ -29,6 +29,22 @@ pub struct Config {
     pub platform: String,
     /// Local pantry overrides mapping project names to custom directories/versions.
     pub pantry_overrides: HashMap<String, PantryOverride>,
+    /// How `npm:`, `pypi:` and `cargo:` installs are isolated.
+    pub install_isolation: InstallIsolation,
+}
+
+/// Isolation for package installs from language registries, which run code
+/// from the package (see [`crate::lang_install`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum InstallIsolation {
+    /// Install under bwrap, and refuse when it is missing. The default.
+    #[default]
+    Sandbox,
+    /// Accept proot when bwrap is missing (`--allow-weaker-sandbox`).
+    AllowWeaker,
+    /// Run the installer directly on the host, still with a clean environment
+    /// (`--no-sandbox`).
+    None,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -76,6 +92,7 @@ impl Config {
             worktree_dir,
             platform,
             pantry_overrides,
+            install_isolation: InstallIsolation::default(),
         }
     }
 

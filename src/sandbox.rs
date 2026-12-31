@@ -203,7 +203,7 @@ pub struct SandboxProfile {
 /// a dynamically-linked binary and a shell to function (loader, libc,
 /// coreutils). Checked with `exists()` rather than assumed, since not
 /// every host has an `/lib64` (usr-merge symlinks vs. real dirs vary).
-const BASE_RO_DIRS: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib64"];
+pub(crate) const BASE_RO_DIRS: &[&str] = &["/usr", "/bin", "/sbin", "/lib", "/lib64"];
 
 /// DNS/TLS config, bound read-only ONLY when `allow_network` is set (they
 /// reveal host info — resolver, hosts file — not worth exposing to a

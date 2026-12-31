@@ -19,7 +19,8 @@ protocol — see the README's "Features borrowed from pkgx" section.
 `types` (spec/package/installation types) → `index` (alias resolution) →
 `resolve` (top-level pipeline, transitive companion expansion) → `cellar`
 (cache inspection) → `inventory` (remote version lookup) → `install`
-(download/extract) → `env` (compose PATH/etc.) → `sandbox` (bwrap process
+(download/extract) → `lang_install` (`npm:`/`pypi:`/`cargo:` installs, run
+under `sandbox` because they run package code) → `env` (compose PATH/etc.) → `sandbox` (bwrap process
 isolation — real containment, not just an isolated toolchain version) →
 `project` (git-clone/local-path source resolution + build-system
 detection for `buckets build`) → `worktree` (ephemeral git worktrees for
