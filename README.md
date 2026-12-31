@@ -153,6 +153,20 @@ builds always run unsandboxed (the pipeline spawns its own cargo subprocess
 tree, which can't live inside the per-command bwrap wrap); the bucket toolchain
 env is still injected into every pipeline subprocess.
 
+## Verified downloads
+
+Each bottle is checked against the `.sha256sum` file that the dist server keeps
+beside it, before anything is unpacked. A mismatch installs nothing.
+
+A bottle with no checksum file is refused too. `BUCKETS_ALLOW_UNVERIFIED=1`
+installs it anyway, for a mirror (`BUCKETS_DIST_URL`) that has none. It never
+lets a mismatch through.
+
+The check catches damaged and cut-off downloads. It does not protect against a
+dist server that was taken over, because the checksum comes from that server
+too: bottles' `.asc` signatures are not checked. Bottles already in the cache
+are not checked again.
+
 ## Real process isolation
 
 `run`/`shell`/`build` (and `gui`, `site`, `session`, Bucketfile `RUN`) all
