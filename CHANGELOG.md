@@ -1,5 +1,53 @@
 # Changelog
 
+## Unreleased
+
+### Changed: `python@3.12` means 3.12
+
+- A version without an operator now keeps the numbers it gives, as in pkgx:
+  `node@20` is still the newest 20.x, `python@3.12` is the newest 3.12.x, and
+  `rust@1.75.0` is exactly 1.75.0. Until now all three meant "this or newer
+  within the same major version", so `python@3.12` installed 3.15.
+- **To keep the old meaning, add `^`:** `python@^3.12`.
+- It applies to `npm:`, `pypi:` and `cargo:` packages too, and to versions in
+  a `rust-toolchain` file or a `package.json`.
+- An exact version that pkgx doesn't have is now an error that lists the
+  newest ones, where a newer version was installed before.
+- `buckets build` reads the `go` line in `go.mod` as a minimum, which is what
+  Go means by it.
+
+### Fixed: git, go, ripgrep and 27 other tools install again
+
+- 30 of the built-in tools pointed at pkgx projects that don't exist, so
+  installing them ended in a 404: bat, bazel, brotli, cargo-binstall, delta,
+  docker, duf, dust, eza, fd, fzf, gcloud, gh, git, go, lsd, maven, procs,
+  ripgrep (rg), sd, ssh, svn, task, tmux, tree, websocat, yq, zoxide, zsh and
+  bottom. They now point at pkgx's current names.
+- Each of them brings the libraries it links. `curl` and `cmake` asked for
+  three helpers under names that don't exist, and didn't install either.
+- `dash`, `less`, `screen`, `aws` and `pipx` are no longer listed, and give the
+  reason. pkgx doesn't package the first three, and its packages for the other
+  two only start through the `pkgx` program. A pantry override can still
+  provide them.
+- Versions with a fourth number, such as openjdk's `21.0.14.6`, are recognised.
+- git finds its templates, and zsh its modules and completion functions.
+- **If you use full project names:** a pantry override or spec with an old name,
+  such as `golang.org`, needs the new one (`go.dev`).
+- New test, off by default because it needs the network:
+  `cargo test --test pkgx_names -- --ignored` asks the server about every name.
+
+### Fixed: downloads use your proxy
+
+- buckets' own downloads and version lookups follow `HTTPS_PROXY`,
+  `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`. They ignored all four, so a machine
+  that only reaches the internet through a proxy couldn't install anything.
+  `http://`, `socks4://` and `socks5://` proxies work, with a user name and
+  password if it has one.
+- Certificates in the system's store, or in `SSL_CERT_FILE`, are trusted for
+  those downloads next to the built-in list, because many company proxies
+  re-sign HTTPS. Certificates are still always checked.
+- A failed connection says why, and names the proxy variable it went through.
+
 ## 0.2.0 - 2027-01-01
 
 ### Breaking

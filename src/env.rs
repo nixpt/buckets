@@ -127,7 +127,27 @@ pub fn compose_env(installations: &[Installation]) -> HashMap<String, String> {
     #[cfg(target_os = "macos")]
     prepend_path(&mut env, "DYLD_FALLBACK_LIBRARY_PATH", &dedup_ordered(&dyld_fallback_path));
 
+    for inst in installations {
+        env.extend(project_env(inst));
+    }
+
     env
+}
+
+/// Variables that point a tool at its own files, for the ones with the path
+/// of pkgx's build machine compiled in. Without them zsh has no modules or
+/// completion, and `git init` warns about missing templates.
+fn project_env(inst: &Installation) -> Vec<(String, String)> {
+    let under = |dir: &str| inst.path.join(dir).to_string_lossy().into_owned();
+    let vars = match inst.pkg.project.as_str() {
+        "git-scm.org" => vec![("GIT_TEMPLATE_DIR", under("share/git-core/templates"))],
+        "zsh.sourceforge.io" => {
+            let modules = format!("lib/zsh/{}", crate::types::dist_version_string(&inst.pkg.version));
+            vec![("FPATH", under("functions")), ("MODULE_PATH", under(&modules))]
+        }
+        _ => vec![],
+    };
+    vars.into_iter().map(|(k, v)| (k.to_string(), v)).collect()
 }
 
 /// Prepend new entries to an existing env var (or set if not present).
@@ -273,6 +293,17 @@ mod tests {
         };
         let output = format_shell_exports(&env);
         assert!(output.contains("export PATH=\"/a:/b\""));
+    }
+
+    #[test]
+    fn zsh_and_git_are_pointed_at_their_own_files() {
+        let env = compose_env(&["git-scm.org", "zsh.sourceforge.io"].map(|project| Installation {
+            pkg: Package { project: project.into(), version: semver::Version::new(5, 9, 3) },
+            path: PathBuf::from("/b").join(project),
+        }));
+        assert_eq!(env["GIT_TEMPLATE_DIR"], "/b/git-scm.org/share/git-core/templates");
+        assert_eq!(env["FPATH"], "/b/zsh.sourceforge.io/functions");
+        assert_eq!(env["MODULE_PATH"], "/b/zsh.sourceforge.io/lib/zsh/5.9.3");
     }
 
     #[test]

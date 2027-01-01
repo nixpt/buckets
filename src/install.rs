@@ -9,6 +9,7 @@ use std::fs;
 
 use crate::cellar;
 use crate::config::Config;
+use crate::http;
 use crate::lang_install;
 use crate::types::{dist_version_string, Installation, Package};
 
@@ -206,9 +207,9 @@ fn map_download_ureq_error(err: ureq::Error, url: &str, project: &str) -> anyhow
         }
         ureq::Error::Transport(transport) => {
             anyhow::anyhow!(
-                "Network connection failed while downloading bottle for package '{}' (Error: {:?})\n\
+                "Network connection failed while downloading bottle for package '{}' ({transport}).{}\n\
                  Please check your internet connection.",
-                project, transport.kind()
+                project, http::proxy_note(url)
             )
         }
     }
@@ -225,7 +226,7 @@ pub const ALLOW_UNVERIFIED_ENV: &str = "BUCKETS_ALLOW_UNVERIFIED";
 fn published_sha256(url: &str) -> Result<Option<String>> {
     use std::io::Read;
     let url = format!("{url}.sha256sum");
-    let response = match ureq::get(&url).call() {
+    let response = match http::get(&url)?.call() {
         Ok(res) => res,
         Err(ureq::Error::Status(403 | 404, _)) => return Ok(None),
         Err(e) => return Err(e).with_context(|| format!("Failed to fetch the checksum {url}")),
@@ -269,7 +270,7 @@ fn copy_hashed(mut from: impl std::io::Read, to: &mut impl std::io::Write) -> st
 /// was taken over, since the checksum comes from the same place.
 fn download_verified(url: &str, project: &str, dir: &Path, allow_unverified: bool) -> Result<fs::File> {
     use std::io::Seek;
-    let response = ureq::get(url).call().map_err(|e| map_download_ureq_error(e, url, project))?;
+    let response = http::get(url)?.call().map_err(|e| map_download_ureq_error(e, url, project))?;
     let expected = published_sha256(url)?;
     if expected.is_none() {
         if !allow_unverified {
