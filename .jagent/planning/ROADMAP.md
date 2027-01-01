@@ -37,6 +37,6 @@ M0–M1 complete. M3 (cargo/path/pantry) and most of M4 (cellar locks, herd, her
 | Tag | Maps to |
 |-----|---------|
 | v0.1.0 | M0 + M1 complete |
-| v0.2.0 | M2 (PRoot portability) complete — blocked on BUCKETS-3 |
-| v0.3.0 | M3 (Cargo spec resolution) complete — ready |
+| v0.2.0 | Sandbox hardening, and everything else merged since v0.1.0 |
+| v0.3.0 | M2 (PRoot portability) complete — blocked on BUCKETS-3, moved here from v0.2.0; M3 (Cargo spec resolution) complete — ready |
 | v0.4.0 | M4 (Fleet concurrency optimization) complete — nearly ready |

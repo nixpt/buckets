@@ -10,6 +10,9 @@ use std::io::BufRead;
 
 use crate::config::Config;
 
+/// Sent to the package registries.
+const USER_AGENT: &str = concat!("crush-buckets/", env!("CARGO_PKG_VERSION"), " (contact@nixpt.dev)");
+
 /// Parse a dist-server version string, tolerating OpenSSL's pre-3.0
 /// letter-suffixed scheme (`1.1.1w`, not valid strict semver — a bare
 /// `Version::parse` silently drops every one of these, which is fatal for
@@ -48,7 +51,7 @@ fn list_cargo_versions(project: &str) -> Result<Vec<Version>> {
     let url = format!("https://crates.io/api/v1/crates/{crate_name}");
     
     let response = match ureq::get(&url)
-        .set("User-Agent", "crush-buckets/0.1.0 (contact@nixpt.dev)")
+        .set("User-Agent", USER_AGENT)
         .call()
     {
         Ok(res) => res,
@@ -201,7 +204,7 @@ fn list_pypi_versions(project: &str) -> Result<Vec<Version>> {
     let url = format!("https://pypi.org/pypi/{name}/json");
 
     let response = match ureq::get(&url)
-        .set("User-Agent", "crush-buckets/0.1.0 (contact@nixpt.dev)")
+        .set("User-Agent", USER_AGENT)
         .call()
     {
         Ok(res) => res,
@@ -237,7 +240,7 @@ fn list_npm_versions(project: &str) -> Result<Vec<Version>> {
     let url = format!("https://registry.npmjs.org/{name}");
 
     let response = match ureq::get(&url)
-        .set("User-Agent", "crush-buckets/0.1.0 (contact@nixpt.dev)")
+        .set("User-Agent", USER_AGENT)
         .call()
     {
         Ok(res) => res,
