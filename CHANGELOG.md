@@ -1,6 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2027-01-01
+
+### Breaking
+
+- No sandbox, no run: without `bwrap`, buckets refuses instead of running the
+  command unsandboxed. See "sandbox hardening" below for the opt-outs.
+- A sandboxed command no longer sees your environment. `--inherit-env` brings
+  it back.
+- `npm:`, `pypi:` and `cargo:` installs need `bwrap` too, and a download with
+  no checksum is refused.
+- `gui --web` and `session start --zram` are gone. Neither did anything.
+- Library: `Config` and `SandboxProfile` have new public fields, so code that
+  builds them without `..Default::default()` needs a change.
+
+### Added
+
+- Specs: `npm:`, `pypi:` and `cargo:` packages, `path:` for local source, and
+  local pantry overrides.
+- `buckets eval`: one command in a fresh sandbox with no network, and one JSON
+  result.
+- `buckets net`: private networks for buckets, with port forwarding.
+- `buckets herd`: deploy, scale and stop several replicas of a bucket.
+- `buckets clean`: remove cached tools.
+- `buckets build` reads a Bucketfile, and `--sched` builds through buildsched's
+  `bob`.
+- `buckets worktree create --path`. In a repository with a `.jagent/` folder,
+  worktrees go inside it by default.
+- A Claude Code plugin with one skill, `buckets-usage`.
+- `sandbox::sandbox_available()`, for callers that must fail closed.
+- The license is now MIT or Apache-2.0. 0.1.0 was MIT only.
 
 ### Security: package installs run in the sandbox
 
@@ -62,6 +91,15 @@
 
 ### Fixed
 
+- `--memory` refuses to run when swap is active and the kernel has no
+  `memory.swap.max`, because the limit would leak into swap (#14).
+- Two runs that install the same pkgx tool at once wait for each other.
+- A bucket with only `python` gets the libraries that `ssl`, `curses`,
+  `decimal` and `tkinter` need.
+- Library-only bottles install correctly.
+- `herd stop` checks that a recorded process is still the herd's own before it
+  signals it.
+- Locked dependencies updated for the open RustSec advisories.
 - buckets compiles for Android (Termux) again. zandbox is empty there, which
   broke the build after 0.1.0. On Android, `--memory`/`--pids`/`--cpu` and the
   seccomp filter are refused with an error instead of being skipped;

@@ -3,7 +3,7 @@
 # unrelated crate. The CLI binary stays named `buckets` (bin name is independent
 # of package name), so nothing about the user-facing command changes.
 name = "crush-buckets"
-version = "0.1.0"
+version = "0.2.0"
 description = "Throwaway runtime buckets for AI agents — resolve, fetch, and run any tool in an isolated environment"
 edition = "2021"
 license = "MIT OR Apache-2.0"
@@ -11,6 +11,8 @@ repository = "https://github.com/nixpt/buckets"
 readme = "README.md"
 keywords = ["sandbox", "agent", "runtime", "bwrap", "isolation"]
 categories = ["command-line-utilities", "development-tools"]
+# Only what a user of the crate needs: the planning and memory files stay out.
+include = ["/src", "/tests", "/README.md", "/CHANGELOG.md", "/LICENSE-MIT", "/LICENSE-APACHE"]
 
 [[bin]]
 name = "buckets"
