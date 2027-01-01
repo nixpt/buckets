@@ -344,6 +344,7 @@ pub const SECCOMP_COMPAT_EXTRA: &[&str] = &[
 pub const SECCOMP_BLOCKED: &[&str] = &["unshare"];
 
 /// Build the raw `struct sock_filter[]` bytes bwrap's `--seccomp FD` reads.
+#[cfg(target_os = "linux")]
 fn seccomp_program(mode: SeccompMode) -> Result<Option<Vec<u8>>, SandboxError> {
     use zandbox::seccomp::Architecture;
     use zandbox::{Seccomp, SeccompAction, SeccompProfile};
@@ -592,12 +593,74 @@ pub struct RunOutcome {
 }
 
 /// Keeps the zandbox cgroup alive (it is removed when the last clone drops).
+#[cfg(target_os = "linux")]
 #[derive(Debug)]
 struct CgroupHold(zandbox::Prepared);
 
+#[cfg(target_os = "linux")]
 impl CgroupHold {
     fn path(&self) -> Option<&Path> {
         self.0.cgroup_path()
+    }
+
+    /// Move the calling process into the cgroup.
+    ///
+    /// # Safety
+    /// Only between fork and exec, in a single-threaded child: what zandbox's
+    /// `apply_in_child` requires.
+    unsafe fn join_in_child(&self) -> io::Result<()> {
+        // SAFETY: passed on to the caller.
+        unsafe { self.0.apply_in_child() }.map_err(io::Error::from)?;
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+use no_zandbox::{prepare_cgroup, seccomp_program, CgroupHold};
+
+/// zandbox is an empty crate unless `target_os` is `linux`, and Android
+/// (Termux) has a `target_os` of its own. There, asking for what zandbox does
+/// is an error, never a quiet skip. Everything else works as on Linux: proot
+/// with [`Fallback::Proot`], [`unsandboxed`], the clean environment and the
+/// timeout. Compiled for tests on Linux too, so that they cover it.
+#[cfg(any(test, not(target_os = "linux")))]
+mod no_zandbox {
+    use super::{Limits, SandboxError, SeccompMode};
+    use std::{io, path::Path, sync::Arc};
+
+    pub(super) fn seccomp_program(mode: SeccompMode) -> Result<Option<Vec<u8>>, SandboxError> {
+        match mode {
+            SeccompMode::Off => Ok(None),
+            SeccompMode::Default | SeccompMode::Strict => Err(SandboxError::Seccomp(format!(
+                "not supported on {}. `--seccomp off` runs bwrap without the filter",
+                std::env::consts::OS
+            ))),
+        }
+    }
+
+    /// Never built: [`prepare_cgroup`] refuses first.
+    #[derive(Debug)]
+    pub(super) enum CgroupHold {}
+
+    #[cfg_attr(test, allow(dead_code))]
+    impl CgroupHold {
+        pub(super) fn path(&self) -> Option<&Path> {
+            match *self {}
+        }
+
+        pub(super) unsafe fn join_in_child(&self) -> io::Result<()> {
+            match *self {}
+        }
+    }
+
+    pub(super) fn prepare_cgroup(limits: &Limits) -> Result<Option<Arc<CgroupHold>>, SandboxError> {
+        if limits.needs_cgroup() {
+            return Err(SandboxError::Limits(format!(
+                "--memory, --pids and --cpu are not supported on {} (--timeout is)",
+                std::env::consts::OS
+            )));
+        }
+        Ok(None)
     }
 }
 
@@ -724,11 +787,13 @@ impl SandboxChild {
 /// zandbox marks every inherited descriptor above 2 close-on-exec, so none of
 /// the caller's reaches a limited run. [`install_pre_exec`] clears the flag on
 /// the seccomp memfd afterwards, so that one needs no `keep_fd`.
+#[cfg(target_os = "linux")]
 fn cgroup_profile() -> zandbox::Profile {
     zandbox::Profile::new().strict(true).new_session(false)
 }
 
 /// Resolve the cgroup parent and prepare the zandbox cgroup (strict).
+#[cfg(target_os = "linux")]
 fn prepare_cgroup(limits: &Limits) -> Result<Option<Arc<CgroupHold>>, SandboxError> {
     if !limits.needs_cgroup() {
         return Ok(None);
@@ -777,6 +842,7 @@ fn prepare_cgroup(limits: &Limits) -> Result<Option<Arc<CgroupHold>>, SandboxErr
 
 /// True when `/proc/swaps` (or a test stand-in) lists at least one swap
 /// device. Unreadable → assume active (fail closed).
+#[cfg(target_os = "linux")]
 fn swap_active(proc_swaps: &Path) -> bool {
     match std::fs::read_to_string(proc_swaps) {
         Ok(s) => s.lines().skip(1).any(|l| !l.trim().is_empty()),
@@ -797,13 +863,13 @@ fn install_pre_exec(
     }
     // SAFETY: the closure only issues async-signal-safe syscalls on data
     // prepared before fork. It runs in the freshly forked, single-threaded
-    // child that std then execs (or exits), which is what zandbox's
-    // `apply_in_child` requires; with no PID namespace it does not fork again.
+    // child that std then execs (or exits), which is what `join_in_child`
+    // requires; with no PID namespace zandbox does not fork again.
     unsafe {
         cmd.pre_exec(move || {
             if let Some(cg) = &cgroup {
                 // Already inside the outer `unsafe` block.
-                cg.0.apply_in_child().map_err(io::Error::from)?;
+                cg.join_in_child()?;
             }
             if let Some(fd) = &seccomp_fd {
                 let raw = fd.as_raw_fd();
@@ -1184,7 +1250,27 @@ mod tests {
         args.iter().position(|a| a == "--").expect("-- separator present")
     }
 
+    #[test]
+    fn without_zandbox_seccomp_and_limits_refuse() {
+        assert!(matches!(no_zandbox::seccomp_program(SeccompMode::Off), Ok(None)));
+        for mode in [SeccompMode::Default, SeccompMode::Strict] {
+            let e = no_zandbox::seccomp_program(mode).unwrap_err();
+            assert!(matches!(e, SandboxError::Seccomp(_)), "{e}");
+        }
+        let timeout = Some(Duration::from_secs(1));
+        assert!(no_zandbox::prepare_cgroup(&Limits { timeout, ..Default::default() }).unwrap().is_none());
+        for limits in [
+            Limits { memory_bytes: Some(1 << 20), ..Default::default() },
+            Limits { pids: Some(8), ..Default::default() },
+            // A cgroup directory doesn't help: nothing here can use one.
+            Limits { cpu_percent: Some(50), cgroup_parent: Some("/sys/fs/cgroup".into()), ..Default::default() },
+        ] {
+            let e = no_zandbox::prepare_cgroup(&limits).unwrap_err();
+            assert!(matches!(e, SandboxError::Limits(_)), "{e}");
+        }
+    }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn swap_active_reads_proc_swaps() {
         let d = std::env::temp_dir().join(format!("buckets-swaps-{}", std::process::id()));
@@ -1199,6 +1285,7 @@ mod tests {
         assert!(swap_active(&d.join("missing")), "unreadable must fail closed");
         let _ = std::fs::remove_dir_all(&d);
     }
+
     #[test]
     fn base_dirs_are_ro_bound() {
         let args = bw("echo", &["hi"], "/tmp", &SandboxProfile::default());
@@ -1909,6 +1996,7 @@ mod live {
 
     /// `install_pre_exec` with a zandbox hold that has no cgroup, so the
     /// hook runs for real without a delegated cgroup directory.
+    #[cfg(target_os = "linux")]
     fn hooked_sh(script: &str, seccomp: Option<Arc<std::os::fd::OwnedFd>>) -> Command {
         let hold = Arc::new(CgroupHold(cgroup_profile().prepare().unwrap()));
         let mut cmd = Command::new("/bin/sh");
@@ -1917,6 +2005,7 @@ mod live {
         cmd
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn pre_exec_hands_over_the_seccomp_fd_and_no_other() {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -1938,6 +2027,7 @@ mod live {
         assert_eq!(out.stdout, b"filter-bytes");
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn pre_exec_leaves_the_session_alone() {
         // SAFETY: trivial getter.

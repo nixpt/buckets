@@ -227,6 +227,16 @@ your project or your environment.
   source directly on the host. An installer can also reach services on
   `localhost`, because it shares the host network.
 
+### Android (Termux)
+
+Termux has no bubblewrap, so `run` and `shell` need one of the two weaker
+modes: `--allow-weaker-sandbox` (`pkg install proot` first) or `--no-sandbox`.
+The seccomp filter and the cgroup limits come from zandbox, which is for Linux
+only. So `--memory`, `--pids` and `--cpu` are refused there; `--timeout` works.
+
+pkgx's Linux tools (`node`, `python`, ...) are built for glibc, which Termux
+doesn't have, so don't expect those to start in Termux itself.
+
 ### What is isolated (bwrap backend)
 
 - **Namespaces:** mount, PID, IPC, UTS (hostname `bucket`), cgroup, network

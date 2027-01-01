@@ -16,7 +16,7 @@ CLEAN_PATH=$(echo "$PATH" | tr ':' '\n' | grep -v "bwrap" | paste -sd: -)
 
 # 3. Verify PRoot fallback (BUCKETS-3)
 echo "Testing proot fallback command execution..."
-PATH="$CLEAN_PATH" $BUCKETS_BIN run cargo:ripgrep@14.1.0 -- rg --version
+PATH="$CLEAN_PATH" $BUCKETS_BIN run --allow-weaker-sandbox cargo:ripgrep@14.1.0 -- rg --version
 
 # 4. Verify Cellar Cache Locking (BUCKETS-6)
 echo "Testing concurrent cellar cache locks..."
@@ -26,13 +26,13 @@ rm -rf "${CACHE_DIR:?CACHE_DIR must be set}/cargo:ripgrep"
 
 # Start two installations concurrently
 echo "Launching two parallel installations of cargo:ripgrep..."
-PATH="$CLEAN_PATH" $BUCKETS_BIN run cargo:ripgrep@14.1.0 -- rg --version > /tmp/proc1.log 2>&1 &
+PATH="$CLEAN_PATH" $BUCKETS_BIN run --allow-weaker-sandbox cargo:ripgrep@14.1.0 -- rg --version > /tmp/proc1.log 2>&1 &
 PID1=$!
 
 # Delay slightly so proc1 definitely acquires the lock first
 sleep 1
 
-PATH="$CLEAN_PATH" $BUCKETS_BIN run cargo:ripgrep@14.1.0 -- rg --version > /tmp/proc2.log 2>&1 &
+PATH="$CLEAN_PATH" $BUCKETS_BIN run --allow-weaker-sandbox cargo:ripgrep@14.1.0 -- rg --version > /tmp/proc2.log 2>&1 &
 PID2=$!
 
 echo "Waiting for concurrent processes (PIDs: $PID1, $PID2) to finish..."

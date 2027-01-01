@@ -62,6 +62,10 @@
 
 ### Fixed
 
+- buckets compiles for Android (Termux) again. zandbox is empty there, which
+  broke the build after 0.1.0. On Android, `--memory`/`--pids`/`--cpu` and the
+  seccomp filter are refused with an error instead of being skipped;
+  `--allow-weaker-sandbox`, `--no-sandbox` and `--timeout` work as on Linux.
 - buckets builds, installs and packages from a clean clone. The optional
   `../buildsched` path dependency is gone, because cargo needs its manifest
   even when the feature is off.
