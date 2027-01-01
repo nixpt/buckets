@@ -28,6 +28,7 @@ pub mod gui;
 pub mod index;
 pub mod install;
 pub mod inventory;
+pub mod lang_install;
 pub mod project;
 pub mod resolve;
 pub mod sandbox;

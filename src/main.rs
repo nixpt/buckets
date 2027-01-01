@@ -15,6 +15,7 @@ mod gui;
 mod index;
 mod install;
 mod inventory;
+mod lang_install;
 mod project;
 mod resolve;
 // Library API (sandboxed_command, Sandbox::backend, ...) the CLI itself
@@ -538,6 +539,25 @@ impl SandboxOpts {
     }
 }
 
+/// How package installs (`npm:`, `pypi:`, `cargo:`) are isolated: like the
+/// command they are for, so `--no-sandbox` and `--allow-weaker-sandbox` cover
+/// both. Commands without those flags always sandbox.
+fn install_isolation(command: &Command) -> config::InstallIsolation {
+    use config::InstallIsolation::{AllowWeaker, None, Sandbox};
+    let (no_sandbox, weaker) = match command {
+        Command::Run { no_sandbox, sandbox, .. }
+        | Command::Shell { no_sandbox, sandbox, .. }
+        | Command::Net(NetSubcommand::Run { no_sandbox, sandbox, .. }) => (*no_sandbox, sandbox.allow_weaker_sandbox),
+        Command::Build { no_sandbox, .. } | Command::Gui { no_sandbox, .. } => (*no_sandbox, false),
+        _ => (false, false),
+    };
+    match (no_sandbox, weaker) {
+        (true, _) => None,
+        (false, true) => AllowWeaker,
+        (false, false) => Sandbox,
+    }
+}
+
 /// Wait for a sandbox, report a timeout, and exit with the child's status.
 fn finish_sandboxed(sb: sandbox::Sandbox, what: &str) -> Result<()> {
     let outcome = sb.status().with_context(|| format!("Failed to execute {what}"))?;
@@ -728,7 +748,7 @@ fn main() -> Result<()> {
         unsafe { std::env::set_var("BUCKETS_CACHE_DIR", &mount) };
     }
 
-    let config = Config::new();
+    let config = Config { install_isolation: install_isolation(&cli.command), ..Config::new() };
     let index = Index::builtin();
 
     match cli.command {

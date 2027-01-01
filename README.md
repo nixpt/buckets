@@ -182,11 +182,36 @@ fix it. Nothing silently downgrades. The two weaker modes are explicit:
 | `--allow-weaker-sandbox` | proot, only if bwrap is missing | network, PID and IPC namespaces are the host's; no seccomp. A warning is printed. cgroup limits and `--timeout` still apply |
 | `--no-sandbox` | plain subprocess | all isolation. The environment is still clean (unless `--inherit-env`), cgroup limits and `--timeout` still apply, seccomp does not |
 
+Installing an `npm:`, `pypi:` or `cargo:` package follows the same flags as the
+command it is for.
+
 A bwrap too old for a required flag (`--clearenv`, `--die-with-parent`,
 `--new-session`, `--unshare-ipc`, `--unshare-uts`, `--seccomp`) is also a
 refusal, not a downgrade. Optional flags (`--cap-drop`, `--disable-userns`,
 `--unshare-cgroup-try`, `--hostname`) are used when the installed bwrap has
 them (probed once from `bwrap --help`).
+
+### Package installs
+
+`npm:`, `pypi:` and `cargo:` installs run code from the package, so they run
+under bwrap too, with the network on. The installer sees the bucket's own
+toolchain, its target directory and scratch space, but not your home directory,
+your project or your environment.
+
+- **Toolchain:** a `python`, `node` or `rust` in the same bucket is used first,
+  then the one on your `PATH`, read-only. npm itself comes from your `PATH`,
+  because pkgx's node bottle has none.
+- **npm install scripts are skipped**, and the packages that have one are named
+  in a warning. `BUCKETS_NPM_SCRIPTS=1` runs them, inside the sandbox.
+- **Python versions:** a cached `pypi:` package is installed again when the
+  bucket's Python is another `major.minor` than the one it was installed for.
+- **Your own configuration is not read:** `~/.npmrc`, `pip.conf`, `uv.toml` and
+  `~/.cargo/config.toml` can hold tokens. CA bundle variables
+  (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, ...) are passed on, and so are proxy
+  variables that hold no user name or password.
+- **Not covered:** `path:` packages and pantry overrides build your own local
+  source directly on the host. An installer can also reach services on
+  `localhost`, because it shares the host network.
 
 ### What is isolated (bwrap backend)
 

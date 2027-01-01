@@ -71,6 +71,7 @@ mod tests {
             worktree_dir: None,
             platform: "linux/x86-64".to_string(),
             pantry_overrides: std::collections::HashMap::new(),
+            install_isolation: Default::default(),
         }
     }
 

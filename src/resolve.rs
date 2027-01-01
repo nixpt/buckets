@@ -12,6 +12,7 @@ use crate::config::Config;
 use crate::index::Index;
 use crate::install;
 use crate::inventory;
+use crate::lang_install;
 use crate::types::{Installation, Package, PackageReq, ResolvedEnvironment};
 
 /// Resolve a single spec into a runnable environment.
@@ -140,7 +141,9 @@ fn install_all(config: &Config, packages: &[Package]) -> Result<Vec<Installation
     let mut to_install: Vec<Package> = Vec::new();
 
     for pkg in packages {
-        if cellar::is_installed(config, &pkg.project, &pkg.version) {
+        if cellar::is_installed(config, &pkg.project, &pkg.version)
+            && !lang_install::built_for_other_python(config, pkg, packages)
+        {
             installations.push(cellar::get_installation(config, pkg));
         } else {
             to_install.push(pkg.clone());
@@ -150,7 +153,7 @@ fn install_all(config: &Config, packages: &[Package]) -> Result<Vec<Installation
     // Install remaining packages in parallel
     if !to_install.is_empty() {
         eprintln!("↓ installing {} package(s)...", to_install.len());
-        let new_installs = install::install_multi(config, &to_install)?;
+        let new_installs = install::install_multi_with(config, &to_install, &installations)?;
         installations.extend(new_installs);
     }
 

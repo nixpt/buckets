@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Security: package installs run in the sandbox
+
+- `npm:`, `pypi:` and `cargo:` installs ran the host's npm, uv/pip and cargo
+  directly, so a package's install code had your files and environment. They
+  now run under bwrap with a clean environment and only their target and
+  scratch directories writable. Without bwrap they refuse;
+  `--allow-weaker-sandbox` and `--no-sandbox` apply to them as well.
+- npm install scripts are skipped unless `BUCKETS_NPM_SCRIPTS=1`.
+- What an installer prints goes to stderr. It used to reach stdout, which
+  `eval "$(buckets env ...)"` runs.
+- `pypi:` packages are installed with the bucket's own Python when it has one,
+  and again when it changes to another `major.minor`. Packages cached by an
+  earlier release are installed once more.
+- `~/.npmrc`, `pip.conf`, `uv.toml` and `~/.cargo/config.toml` are no longer
+  read for these installs.
+- A failed install no longer deletes the previous one.
+- `Config` has a new field, `install_isolation`.
+
 ### Security: zandbox 0.2 (#25)
 
 - Now requires **zandbox 0.2.0**. zandbox 0.1.x is affected by
