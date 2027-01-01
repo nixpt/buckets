@@ -9,6 +9,7 @@ use serde::Deserialize;
 use std::io::BufRead;
 
 use crate::config::Config;
+use crate::http;
 
 /// Sent to the package registries.
 const USER_AGENT: &str = concat!("crush-buckets/", env!("CARGO_PKG_VERSION"), " (contact@nixpt.dev)");
@@ -50,7 +51,7 @@ fn list_cargo_versions(project: &str) -> Result<Vec<Version>> {
         .context("Missing cargo: prefix")?;
     let url = format!("https://crates.io/api/v1/crates/{crate_name}");
     
-    let response = match ureq::get(&url)
+    let response = match http::get(&url)?
         .set("User-Agent", USER_AGENT)
         .call()
     {
@@ -98,7 +99,7 @@ pub fn list_remote_versions(config: &Config, project: &str) -> Result<Vec<Versio
         return list_npm_versions(project);
     }
     let url = config.versions_url(project);
-    let response = match ureq::get(&url).call() {
+    let response = match http::get(&url)?.call() {
         Ok(res) => res,
         Err(e) => return Err(map_ureq_error(e, &url, project)),
     };
@@ -164,9 +165,9 @@ fn map_ureq_error(err: ureq::Error, url: &str, project: &str) -> anyhow::Error {
         }
         ureq::Error::Transport(transport) => {
             anyhow::anyhow!(
-                "Network connection failed while fetching package '{}' (Error: {:?})\n\
+                "Network connection failed while fetching package '{}' ({transport}).{}\n\
                  Please check your internet connection or BUCKETS_DIST_URL.",
-                project, transport.kind()
+                project, http::proxy_note(url)
             )
         }
     }
@@ -188,9 +189,9 @@ fn map_cargo_ureq_error(err: ureq::Error, url: &str, crate_name: &str) -> anyhow
         }
         ureq::Error::Transport(transport) => {
             anyhow::anyhow!(
-                "Network connection failed while fetching cargo crate '{}' (Error: {:?})\n\
+                "Network connection failed while fetching cargo crate '{}' ({transport}).{}\n\
                  Please check your internet connection.",
-                crate_name, transport.kind()
+                crate_name, http::proxy_note(url)
             )
         }
     }
@@ -203,7 +204,7 @@ fn list_pypi_versions(project: &str) -> Result<Vec<Version>> {
     validate_lang_pkg_name(name, "pypi")?;
     let url = format!("https://pypi.org/pypi/{name}/json");
 
-    let response = match ureq::get(&url)
+    let response = match http::get(&url)?
         .set("User-Agent", USER_AGENT)
         .call()
     {
@@ -239,7 +240,7 @@ fn list_npm_versions(project: &str) -> Result<Vec<Version>> {
     // `@version` separator in PackageReq::parse.
     let url = format!("https://registry.npmjs.org/{name}");
 
-    let response = match ureq::get(&url)
+    let response = match http::get(&url)?
         .set("User-Agent", USER_AGENT)
         .call()
     {
@@ -305,8 +306,8 @@ fn map_lang_ureq_error(
         ureq::Error::Transport(transport) => {
             anyhow::anyhow!(
                 "Network connection failed while fetching {registry} package '{pkg_name}' \
-                 (Error: {:?})\nPlease check your internet connection.",
-                transport.kind()
+                 ({transport}).{}\nPlease check your internet connection.",
+                http::proxy_note(url)
             )
         }
     }
@@ -408,14 +409,14 @@ mod tests {
 
     #[test]
     fn test_map_ureq_error_dns() {
-        let err = ureq::get("http://this-does-not-exist.invalid/").call().unwrap_err();
+        let err = http::get("http://this-does-not-exist.invalid/").unwrap().call().unwrap_err();
         let mapped = map_ureq_error(err, "http://this-does-not-exist.invalid/", "test-pkg");
         assert!(mapped.to_string().contains("Network connection failed"));
     }
 
     #[test]
     fn test_map_ureq_error_404() {
-        let err = ureq::get("https://dist.pkgx.dev/nonexistent-package/versions.txt").call().unwrap_err();
+        let err = http::get("https://dist.pkgx.dev/nonexistent-package/versions.txt").unwrap().call().unwrap_err();
         let mapped = map_ureq_error(err, "https://dist.pkgx.dev/nonexistent-package/versions.txt", "nonexistent-package");
         assert!(mapped.to_string().contains("Package 'nonexistent-package' not found"));
     }

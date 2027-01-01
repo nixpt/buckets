@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+### Fixed: downloads use your proxy
+
+- buckets' own downloads and version lookups follow `HTTPS_PROXY`,
+  `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`. They ignored all four, so a machine
+  that only reaches the internet through a proxy couldn't install anything.
+  `http://`, `socks4://` and `socks5://` proxies work, with a user name and
+  password if it has one.
+- Certificates in the system's store, or in `SSL_CERT_FILE`, are trusted for
+  those downloads next to the built-in list, because many company proxies
+  re-sign HTTPS. Certificates are still always checked.
+- A failed connection says why, and names the proxy variable it went through.
+
 ## 0.2.0 - 2027-01-01
 
 ### Breaking
