@@ -395,19 +395,29 @@ itself (a separate, one-time `cargo build`, not part of this command).
 | `node` | `nodejs.org` |
 | `python` | `python.org` |
 | `rust` | `rust-lang.org` |
-| `go` | `golang.org` |
-| `git` | `git-scm.com` |
+| `go` | `go.dev` |
+| `git` | `git-scm.org` |
 | `cmake` | `cmake.org` |
-| `ripgrep` / `rg` | `BurntSushi/ripgrep` |
+| `ripgrep` / `rg` | `crates.io/ripgrep` |
 | `curl` | `curl.se` |
-| `gh` | `github.com/cli` |
-| `docker` | `docker.com` |
+| `gh` | `cli.github.com` |
+| `docker` | `docker.com/cli` |
 | `kubectl` | `kubernetes.io/kubectl` |
 | `terraform` | `terraform.io` |
-| `aws` | `amazon.com/aws-cli` |
 | `neovim` | `neovim.io` |
-| `tmux` | `tmux.github.io` |
+| `tmux` | `github.com/tmux/tmux` |
 | ... and 45+ more | See `src/index.rs` |
+
+Not available: `dash`, `less` and `screen`, which pkgx doesn't package, and
+`aws` and `pipx`, whose pkgx packages only start through the `pkgx` program.
+buckets says so instead of failing on a download.
+
+pkgx renames projects now and then. This asks its server about every name in
+the table:
+
+```bash
+cargo test --test pkgx_names -- --ignored
+```
 
 ## How it works
 

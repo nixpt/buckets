@@ -26,13 +26,17 @@ const USER_AGENT: &str = concat!("crush-buckets/", env!("CARGO_PKG_VERSION"), " 
 /// guaranteed to be the alphabetically-latest patch letter. Acceptable
 /// here: the goal is "some working 1.1.1x build exists and resolves",
 /// not exact patch-letter precision.
+///
+/// A fourth number (openjdk's `21.0.14.6`) is kept the same way, as
+/// `21.0.14+6`.
 pub(crate) fn parse_dist_version(ver_str: &str) -> Option<Version> {
     if let Ok(v) = Version::parse(ver_str) {
         return Some(v);
     }
-    let re = regex::Regex::new(r"^(\d+\.\d+\.\d+)([a-z]+)$").ok()?;
+    let re = regex::Regex::new(r"^(\d+\.\d+\.\d+)(?:([a-z]+)|\.(\d+))$").ok()?;
     let caps = re.captures(ver_str)?;
-    Version::parse(&format!("{}+{}", &caps[1], &caps[2])).ok()
+    let rest = caps.get(2).or(caps.get(3))?.as_str();
+    Version::parse(&format!("{}+{rest}", &caps[1])).ok()
 }
 
 #[derive(Deserialize)]
@@ -330,8 +334,20 @@ mod tests {
     }
 
     #[test]
+    fn test_parse_dist_version_fourth_number() {
+        let v = parse_dist_version("21.0.14.6").unwrap();
+        assert_eq!((v.minor, v.patch, v.build.as_str()), (0, 14, "6"));
+        for s in ["21.0.14.6", "1.1.1w", "20.11.0"] {
+            assert_eq!(crate::types::dist_version_string(&parse_dist_version(s).unwrap()), s);
+        }
+        assert!(parse_dist_version("21.0.14.10") > parse_dist_version("21.0.14.6"));
+    }
+
+    #[test]
     fn test_parse_dist_version_rejects_garbage() {
-        assert!(parse_dist_version("not-a-version").is_none());
+        for s in ["not-a-version", "1.2", "1.2.3.w", "1.2.3.4.5"] {
+            assert!(parse_dist_version(s).is_none(), "{s}");
+        }
     }
 
     #[test]

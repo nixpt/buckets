@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### Fixed: git, go, ripgrep and 27 other tools install again
+
+- 30 of the built-in tools pointed at pkgx projects that don't exist, so
+  installing them ended in a 404: bat, bazel, brotli, cargo-binstall, delta,
+  docker, duf, dust, eza, fd, fzf, gcloud, gh, git, go, lsd, maven, procs,
+  ripgrep (rg), sd, ssh, svn, task, tmux, tree, websocat, yq, zoxide, zsh and
+  bottom. They now point at pkgx's current names.
+- Each of them brings the libraries it links. `curl` and `cmake` asked for
+  three helpers under names that don't exist, and didn't install either.
+- `dash`, `less`, `screen`, `aws` and `pipx` are no longer listed, and give the
+  reason. pkgx doesn't package the first three, and its packages for the other
+  two only start through the `pkgx` program. A pantry override can still
+  provide them.
+- Versions with a fourth number, such as openjdk's `21.0.14.6`, are recognised.
+- git finds its templates, and zsh its modules and completion functions.
+- **If you use full project names:** a pantry override or spec with an old name,
+  such as `golang.org`, needs the new one (`go.dev`).
+- New test, off by default because it needs the network:
+  `cargo test --test pkgx_names -- --ignored` asks the server about every name.
+
 ### Fixed: downloads use your proxy
 
 - buckets' own downloads and version lookups follow `HTTPS_PROXY`,
