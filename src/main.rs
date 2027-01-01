@@ -12,6 +12,7 @@ mod config;
 mod env;
 mod eval;
 mod gui;
+mod http;
 mod index;
 mod install;
 mod inventory;

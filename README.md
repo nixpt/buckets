@@ -456,6 +456,9 @@ itself (a separate, one-time `cargo build`, not part of this command).
 | `BUCKETS_DIST_URL` | `https://dist.pkgx.dev` | Distribution server URL |
 | `BUCKETS_CACHE_DIR` | `~/.cache/buckets/` or `~/.buckets/` | Local cache directory |
 | `BUCKETS_WORKTREE_DIR` | sibling of the source repo | Parent directory for `worktree create` (see below) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | none | Proxy for downloads, in upper or lower case (`http://`, `socks4://` or `socks5://`) |
+| `NO_PROXY` | none | Hosts, IP addresses and CIDR ranges to reach without the proxy |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | the system's store | Extra certificate authorities to trust for downloads |
 
 `BUCKETS_WORKTREE_DIR` defaults to creating each worktree as a sibling of
 its source repo (`/path/to/repo-my-branch` next to `/path/to/repo`), not

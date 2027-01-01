@@ -25,6 +25,7 @@ pub mod config;
 pub mod env;
 pub mod eval;
 pub mod gui;
+mod http;
 pub mod index;
 pub mod install;
 pub mod inventory;
