@@ -38,6 +38,13 @@
 
 ### Fixed
 
+- buckets builds, installs and packages from a clean clone. The optional
+  `../buildsched` path dependency is gone, because cargo needs its manifest
+  even when the feature is off.
+  **Changed for `--sched` users:** the `buildsched` cargo feature no longer
+  exists. `buckets build --sched` now runs buildsched's `bob` program from
+  `PATH`, in every build of buckets, and `bob`'s own `BOB_*`/`Bob.toml`
+  settings apply.
 - `session start`/`session exec`: the `/session` overlay (and
   `/session-upper`) binds were appended after bwrap's `--` separator, so they
   became the program's arguments and the overlay was never mounted in the

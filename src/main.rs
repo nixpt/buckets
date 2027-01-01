@@ -255,12 +255,11 @@ enum Command {
         no_sandbox: bool,
 
         /// Route the cargo build through buildsched's admission-controlled
-        /// pipeline (memory/PSI/disk gating). Requires buckets compiled with
-        /// the `buildsched` cargo feature; cargo projects with a single
-        /// `[package]` only (others fall back to the normal path). Sched
-        /// builds always run unsandboxed — the pipeline spawns its own
-        /// cargo subprocess tree, which can't live inside the per-command
-        /// bwrap wrap.
+        /// pipeline (memory/PSI/disk gating). Needs buildsched's `bob`
+        /// program on PATH; cargo projects with a single `[package]` only
+        /// (others fall back to the normal path). Sched builds always run
+        /// unsandboxed — the pipeline spawns its own cargo subprocess tree,
+        /// which can't live inside the per-command bwrap wrap.
         #[arg(long)]
         sched: bool,
     },
@@ -1297,16 +1296,9 @@ fn cmd_build(
     config: &Config,
     index: &Index,
 ) -> Result<()> {
-    // Fail fast, before any clone/resolve work: without the feature there is
-    // no pipeline to route to, and silently ignoring the flag would lie.
-    #[cfg(not(feature = "buildsched"))]
-    if sched {
-        anyhow::bail!(
-            "--sched requires buckets compiled with the 'buildsched' cargo feature \
-             (off by default — it adds a path dep on the sibling buildsched repo). \
-             Rebuild with: cargo build --features buildsched"
-        );
-    }
+    // Fail fast, before any clone/resolve work: without `bob` there is no
+    // pipeline to route to, and silently ignoring the flag would lie.
+    let bob = if sched { Some(find_bob(std::env::var_os("PATH"))?) } else { None };
 
     let (source_dir, is_temp) = project::resolve_source(path_or_url)?;
 
@@ -1345,10 +1337,10 @@ fn cmd_build(
         .with_context(|| format!("Failed to resolve toolchain: {}", plan.toolchain_specs.join(", ")))?;
 
     let outcome = (|| -> Result<()> {
-        #[cfg(feature = "buildsched")]
-        let sched_handled = sched && sched_build(&plan, no_sandbox, &resolved)?;
-        #[cfg(not(feature = "buildsched"))]
-        let sched_handled = false;
+        let sched_handled = match &bob {
+            Some(bob) => sched_build(bob, &plan, no_sandbox, &resolved)?,
+            None => false,
+        };
 
         if !sched_handled {
             run_project_step("build", &plan.build_cmd, &plan.source_dir, no_sandbox, &resolved)?;
@@ -1426,24 +1418,39 @@ fn run_project_step(
     Ok(())
 }
 
+/// Locate buildsched's `bob` program. buckets runs it instead of linking the
+/// buildsched library: a path dependency on a sibling repo, even an optional
+/// one, stops buckets itself from being built, installed or published from a
+/// clean clone.
+fn find_bob(path: Option<std::ffi::OsString>) -> Result<std::path::PathBuf> {
+    path.iter()
+        .flat_map(std::env::split_paths)
+        .map(|dir| dir.join("bob"))
+        .find(|p| p.is_file())
+        .context(
+            "--sched needs buildsched's `bob` program on PATH. Install it from a buildsched \
+             checkout (`cargo install --path <buildsched>`), or build without --sched",
+        )
+}
+
 /// Route the build step through buildsched's admission-controlled pipeline
-/// (BUCKETS-16 / buildsched's BSC-5). Returns `Ok(true)` when the pipeline
-/// handled the build, `Ok(false)` to fall back to the normal
-/// `run_project_step` path (non-cargo project, or a virtual workspace with
-/// no single `[package]` to target).
+/// (BUCKETS-16 / buildsched's BSC-5) by running its `bob` program. Returns
+/// `Ok(true)` when the pipeline handled the build, `Ok(false)` to fall back to
+/// the normal `run_project_step` path (non-cargo project, or a virtual
+/// workspace with no single `[package]` to target).
 ///
 /// Sched builds are always unsandboxed: the pipeline spawns its own `cargo`
-/// subprocess tree (metadata + one `cargo build -p` per job), which can't
-/// run inside the existing per-command bwrap wrap. The bucket toolchain
-/// still applies — the same composed env the normal unsandboxed path sets
-/// on its child is injected into every pipeline subprocess via
-/// `with_child_env` (the pipeline's own CARGO_TARGET_DIR/CARGO_BUILD_JOBS
-/// win on a key conflict, per buildsched's documented precedence).
+/// subprocess tree (metadata + `cargo build -p`), which can't run inside the
+/// existing per-command bwrap wrap. The bucket toolchain still applies: `bob`
+/// gets the same composed env the normal unsandboxed path sets on its child
+/// and hands it on to every cargo it starts (its own
+/// CARGO_TARGET_DIR/CARGO_BUILD_JOBS win on a key conflict).
 ///
 /// Target dir stays cargo's default (`<source_dir>/target`) on purpose —
-/// tiered/zram target-dir wiring is bob's own business, not buckets'.
-#[cfg(feature = "buildsched")]
+/// tiered/zram target-dir wiring is bob's own business, not buckets'. The
+/// other knobs come from bob's own configuration (`BOB_*`, `Bob.toml`).
 fn sched_build(
+    bob: &Path,
     plan: &project::ProjectPlan,
     no_sandbox: bool,
     resolved: &types::ResolvedEnvironment,
@@ -1467,59 +1474,28 @@ fn sched_build(
         eprintln!("▶ --sched builds run unsandboxed (the pipeline spawns its own cargo subprocess tree, outside bwrap)");
     }
 
-    let child_env = resolved
-        .env
-        .iter()
-        .map(|(k, v)| (std::ffi::OsString::from(k), std::ffi::OsString::from(v)));
-
-    let cfg = buildsched::pipeline::PipelineConfig::simple(
-        &manifest_path,
-        &package,
-        plan.source_dir.join("target"),
-    )
-    .with_child_env(child_env);
-
-    eprintln!("▶ build (sched): buildsched pipeline, package '{package}'");
-    let outcome = buildsched::pipeline::run(cfg)
-        .with_context(|| format!("buildsched pipeline failed for package '{package}'"))?;
-    eprintln!(
-        "▶ build (sched): {}/{} jobs in {:.1}s",
-        outcome.completed_steps,
-        outcome.total_jobs,
-        outcome.elapsed.as_secs_f64()
-    );
+    eprintln!("▶ build (sched): {} for package '{package}'", bob.display());
+    let status = std::process::Command::new(bob)
+        .arg("--manifest-path")
+        .arg(&manifest_path)
+        .arg("--package")
+        .arg(&package)
+        .arg("--target-dir")
+        .arg(plan.source_dir.join("target"))
+        .envs(&resolved.env)
+        .status()
+        .with_context(|| format!("Failed to run {}", bob.display()))?;
+    if !status.success() {
+        anyhow::bail!("buildsched pipeline failed for package '{package}' ({status})");
+    }
     Ok(true)
 }
 
 /// Extract `[package] name` from a Cargo.toml's contents. `None` for a
 /// virtual workspace manifest (no `[package]` table) or unparseable input.
-#[cfg(feature = "buildsched")]
 fn cargo_package_name(manifest: &str) -> Option<String> {
     let doc: toml::Value = toml::from_str(manifest).ok()?;
     Some(doc.get("package")?.get("name")?.as_str()?.to_string())
-}
-
-#[cfg(all(test, feature = "buildsched"))]
-mod sched_tests {
-    use super::cargo_package_name;
-
-    #[test]
-    fn package_manifest_yields_name() {
-        assert_eq!(
-            cargo_package_name("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"),
-            Some("demo".to_string())
-        );
-    }
-
-    #[test]
-    fn virtual_workspace_yields_none() {
-        assert_eq!(cargo_package_name("[workspace]\nmembers = [\"a\", \"b\"]\n"), None);
-    }
-
-    #[test]
-    fn garbage_yields_none() {
-        assert_eq!(cargo_package_name("not toml {{{"), None);
-    }
 }
 
 /// Run a GUI command against a fresh Xvfb X server, sandboxed via `bwrap`
@@ -2084,5 +2060,109 @@ fn cmd_herd(cmd: HerdSubcommand, config: &Config) -> Result<()> {
             eprintln!("✓ herd '{name}' stopped");
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod sched_tests {
+    use super::*;
+
+    #[test]
+    fn package_manifest_yields_name() {
+        assert_eq!(
+            cargo_package_name("[package]\nname = \"demo\"\nversion = \"0.1.0\"\n"),
+            Some("demo".to_string())
+        );
+    }
+
+    #[test]
+    fn virtual_workspace_yields_none() {
+        assert_eq!(cargo_package_name("[workspace]\nmembers = [\"a\", \"b\"]\n"), None);
+    }
+
+    #[test]
+    fn garbage_yields_none() {
+        assert_eq!(cargo_package_name("not toml {{{"), None);
+    }
+
+    /// Cargo reads a path dependency's manifest even when it is optional and
+    /// its feature is off, and refuses to publish one without a version. So a
+    /// clean clone builds and publishes only while there are none.
+    #[test]
+    fn manifest_has_no_path_dependencies() {
+        let doc: toml::Value = toml::from_str(include_str!("../Cargo.toml")).unwrap();
+        for table in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            for (name, dep) in doc.get(table).and_then(|t| t.as_table()).into_iter().flatten() {
+                assert!(dep.get("path").is_none(), "[{table}] {name} is a path dependency");
+            }
+        }
+    }
+
+    #[test]
+    fn missing_bob_is_an_error_naming_it() {
+        let empty = tempfile::tempdir().unwrap();
+        for path in [None, Some(empty.path().as_os_str().to_owned())] {
+            let e = find_bob(path).unwrap_err().to_string();
+            assert!(e.contains("`bob`"), "{e}");
+        }
+    }
+
+    fn plan(dir: &Path) -> project::ProjectPlan {
+        project::detect(dir).unwrap()
+    }
+
+    fn env(pairs: &[(&str, &str)]) -> types::ResolvedEnvironment {
+        types::ResolvedEnvironment {
+            installations: Vec::new(),
+            env: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            entry: types::Package { project: "x".into(), version: semver::Version::new(0, 0, 0) },
+            all_packages: Vec::new(),
+        }
+    }
+
+    fn fake_bob(dir: &Path, script: &str) -> std::path::PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let bob = dir.join("bob");
+        std::fs::write(&bob, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&bob, std::fs::Permissions::from_mode(0o755)).unwrap();
+        bob
+    }
+
+    #[test]
+    fn sched_build_runs_bob_with_the_package_and_bucket_env() {
+        let bin = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        std::fs::write(src.path().join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+        let bob = fake_bob(bin.path(), r#"printf '%s\n' "$@" "$BUCKET_MARK" > "$(dirname "$0")/log""#);
+        assert_eq!(find_bob(Some(bin.path().as_os_str().to_owned())).unwrap(), bob);
+
+        assert!(sched_build(&bob, &plan(src.path()), true, &env(&[("BUCKET_MARK", "from-bucket")])).unwrap());
+
+        let log = std::fs::read_to_string(bin.path().join("log")).unwrap();
+        let dir = src.path().display();
+        assert_eq!(
+            log.lines().collect::<Vec<_>>(),
+            [
+                "--manifest-path",
+                &format!("{dir}/Cargo.toml"),
+                "--package",
+                "demo",
+                "--target-dir",
+                &format!("{dir}/target"),
+                "from-bucket",
+            ]
+        );
+    }
+
+    #[test]
+    fn sched_build_reports_a_failed_bob_and_skips_virtual_workspaces() {
+        let bin = tempfile::tempdir().unwrap();
+        let src = tempfile::tempdir().unwrap();
+        let bob = fake_bob(bin.path(), "exit 3");
+        std::fs::write(src.path().join("Cargo.toml"), "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n").unwrap();
+        let e = sched_build(&bob, &plan(src.path()), true, &env(&[])).unwrap_err().to_string();
+        assert!(e.contains("demo") && e.contains('3'), "{e}");
+        std::fs::write(src.path().join("Cargo.toml"), "[workspace]\nmembers = []\n").unwrap();
+        assert!(!sched_build(&bob, &plan(src.path()), true, &env(&[])).unwrap());
     }
 }
