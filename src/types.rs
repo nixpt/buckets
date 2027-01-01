@@ -38,6 +38,7 @@ pub struct Package {
 ///
 /// Parsed from spec strings like:
 /// - `node@20`          → "nodejs.org", constraint "^20"
+/// - `python@3.11`     → "python.org", constraint "~3.11" (any 3.11.x)
 /// - `python@3.11.0`   → "python.org", constraint "=3.11.0"
 /// - `rust@latest`     → "rust-lang.org", constraint "*"
 /// - `go@>=1.22`       → "go.dev", constraint ">=1.22"
@@ -53,7 +54,9 @@ impl PackageReq {
     ///
     /// The regex captures: `(<project>)(<constraint>)?`
     /// where constraint can be `@<semver>`, `@latest`, `*`, or absent (→ latest).
-    /// Bare numbers like `20` are treated as `^20`.
+    /// A version without an operator means what it means to pkgx: as many
+    /// numbers as you give stay fixed. `20` is any 20.x, `3.12` any 3.12.x,
+    /// and `1.75.0` exactly that.
     pub fn parse(spec: &str) -> Result<Self> {
         let spec = spec.trim();
         let re = Regex::new(r"^(.+?)((?:@[\w~^=<>.*-]+)|\*)?$")
@@ -72,11 +75,13 @@ impl PackageReq {
                 let cs = cs.strip_prefix('@').unwrap_or(cs);
                 let cs = cs.strip_prefix('*').unwrap_or(cs);
 
-                // If it's a bare number (e.g. "20" or "3.11"), treat as caret "^20"
-                if cs.chars().all(|c| c.is_ascii_digit() || c == '.')
-                    && !cs.contains(['^', '~', '>', '<', '='])
-                {
-                    VersionReq::parse(&format!("^{cs}"))?
+                if cs.chars().all(|c| c.is_ascii_digit() || c == '.') {
+                    let operator = match cs.matches('.').count() {
+                        0 => "^",
+                        1 => "~",
+                        _ => "=",
+                    };
+                    VersionReq::parse(&format!("{operator}{cs}"))?
                 } else {
                     VersionReq::parse(cs)?
                 }
@@ -211,6 +216,27 @@ mod tests {
         assert!(req.matches(&Version::parse("1.22.0").unwrap()));
         assert!(req.matches(&Version::parse("1.23.0").unwrap()));
         assert!(!req.matches(&Version::parse("2.0.0").unwrap()));
+    }
+
+    /// The numbers given stay fixed, as in pkgx. `python@3.12` used to mean
+    /// `^3.12` and install 3.15.
+    #[test]
+    fn a_bare_version_keeps_the_numbers_it_gives() {
+        for (spec, yes, no) in [
+            ("node@20", ["20.0.0", "20.11.1"], ["19.9.9", "21.0.0"]),
+            ("python@3.12", ["3.12.0", "3.12.9"], ["3.11.9", "3.13.0"]),
+            ("x@0.9", ["0.9.0", "0.9.4"], ["0.8.9", "0.10.0"]),
+            ("rust@1.75.0", ["1.75.0", "1.75.0"], ["1.75.1", "1.76.0"]),
+            ("openssl@1.1.1", ["1.1.1+w", "1.1.1"], ["1.1.0", "1.1.2"]),
+        ] {
+            let req = PackageReq::parse(spec).unwrap();
+            for v in yes {
+                assert!(req.matches(&Version::parse(v).unwrap()), "{spec} {v}");
+            }
+            for v in no {
+                assert!(!req.matches(&Version::parse(v).unwrap()), "{spec} {v}");
+            }
+        }
     }
 
     #[test]

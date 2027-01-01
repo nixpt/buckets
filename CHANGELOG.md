@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Changed: `python@3.12` means 3.12
+
+- A version without an operator now keeps the numbers it gives, as in pkgx:
+  `node@20` is still the newest 20.x, `python@3.12` is the newest 3.12.x, and
+  `rust@1.75.0` is exactly 1.75.0. Until now all three meant "this or newer
+  within the same major version", so `python@3.12` installed 3.15.
+- **To keep the old meaning, add `^`:** `python@^3.12`.
+- It applies to `npm:`, `pypi:` and `cargo:` packages too, and to versions in
+  a `rust-toolchain` file or a `package.json`.
+- An exact version that pkgx doesn't have is now an error that lists the
+  newest ones, where a newer version was installed before.
+- `buckets build` reads the `go` line in `go.mod` as a minimum, which is what
+  Go means by it.
+
 ### Fixed: git, go, ripgrep and 27 other tools install again
 
 - 30 of the built-in tools pointed at pkgx projects that don't exist, so

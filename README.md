@@ -380,11 +380,12 @@ itself (a separate, one-time `cargo build`, not part of this command).
 
 | Spec | Meaning |
 |---|---|
-| `node@20` | Node.js 20.x (latest in `^20` range) |
-| `python@=3.11.0` | Exact Python 3.11.0 |
+| `node@20` | Newest Node.js 20.x |
+| `python@3.12` | Newest Python 3.12.x, never 3.13 |
+| `python@3.11.0` or `python@=3.11.0` | Exactly Python 3.11.0 |
 | `rust@latest` | Latest stable Rust |
 | `node` | Latest (same as `@latest`) |
-| `go@^1.22` | Standard caret semver |
+| `go@^1.22` | Newest 1.x, from 1.22 on (caret semver) |
 | `go@>=1.22` | Greater-or-equal |
 | `rust@~1.70` | Tilde (patch-level) semver |
 
