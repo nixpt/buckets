@@ -37,6 +37,9 @@ pub fn resolve_multi(specs: &[String], config: &Config, index: &Index) -> Result
 
     // Phase 1: Parse + alias + collect companions, transitively.
     let all_reqs = collect_transitive_reqs(specs, index)?;
+    for req in &all_reqs {
+        check_available(config, index, &req.project)?;
+    }
 
     // Phase 2: Resolve all packages to concrete versions. `all_reqs` is
     // already deduplicated (see `collect_transitive_reqs`), first
@@ -83,6 +86,17 @@ pub fn resolve_multi(specs: &[String], config: &Config, index: &Index) -> Result
         entry: entry_pkg,
         all_packages: packages,
     })
+}
+
+/// Stop with the reason for a well-known tool that buckets can't provide,
+/// instead of a 404. A pantry override can still provide it.
+fn check_available(config: &Config, index: &Index, project: &str) -> Result<()> {
+    match index.unavailable(project) {
+        Some(reason) if !config.pantry_overrides.contains_key(project) => {
+            bail!("'{project}' isn't available in buckets: {reason}")
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Parse `specs`, alias-resolve each, and expand companions TRANSITIVELY —
@@ -225,7 +239,9 @@ pub fn info(spec: &str, config: &Config, index: &Index) -> Result<()> {
     println!("cached:      {}", cached.as_ref().map(|v| v.to_string()).unwrap_or_else(|| "none".into()));
 
     // Check remote
-    match inventory::best_match(config, project, &req.constraint) {
+    let remote = check_available(config, index, project)
+        .and_then(|()| inventory::best_match(config, project, &req.constraint));
+    match remote {
         Ok(Some(v)) => println!("remote:      v{v}"),
         Ok(None) => println!("remote:      no match"),
         Err(e) => println!("remote:      error — {e}"),
@@ -275,6 +291,18 @@ mod tests {
         assert!(projects.contains(&"nodejs.org"), "{projects:?}");
         assert!(projects.contains(&"openssl.org"), "{projects:?}");
         assert!(projects.contains(&"unicode.org"), "{projects:?}");
+    }
+
+    /// A name pkgx doesn't have gets the reason, unless an override provides it.
+    #[test]
+    fn unavailable_tools_say_why() {
+        let index = Index::builtin();
+        let mut config = Config::default();
+        let e = resolve_multi(&["less".to_string()], &config, &index).unwrap_err().to_string();
+        assert!(e.contains("'less' isn't available") && e.contains("no package"), "{e}");
+        let ovr = crate::config::PantryOverride { path: "/x".into(), version: None, provides: None };
+        config.pantry_overrides = [("less".to_string(), ovr)].into();
+        assert!(check_available(&config, &index, "less").is_ok());
     }
 
     /// A project pulled in as a companion from two different top-level

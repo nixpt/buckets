@@ -11,8 +11,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// Render a `Version` the way the dist server / cache paths expect it —
-/// the inverse of `crate::inventory::parse_dist_version`'s letter-suffix
-/// encoding (`1.1.1+w` → `1.1.1w`, not semver's own `1.1.1+w`). Nothing
+/// the inverse of `crate::inventory::parse_dist_version`'s encoding of a
+/// letter suffix (`1.1.1+w` → `1.1.1w`) or a fourth number (`21.0.14+6` →
+/// `21.0.14.6`), not semver's own `1.1.1+w`. Nothing
 /// else in this crate ever sets build metadata, so "has build metadata"
 /// unambiguously means "came from that encoding." Use this (not
 /// `Version::to_string()`/`format!("{version}")`) anywhere a version is
@@ -21,7 +22,8 @@ pub fn dist_version_string(v: &Version) -> String {
     if v.build.is_empty() {
         v.to_string()
     } else {
-        format!("{}.{}.{}{}", v.major, v.minor, v.patch, v.build)
+        let dot = if v.build.starts_with(|c: char| c.is_ascii_digit()) { "." } else { "" };
+        format!("{}.{}.{}{dot}{}", v.major, v.minor, v.patch, v.build)
     }
 }
 
@@ -38,7 +40,7 @@ pub struct Package {
 /// - `node@20`          → "nodejs.org", constraint "^20"
 /// - `python@3.11.0`   → "python.org", constraint "=3.11.0"
 /// - `rust@latest`     → "rust-lang.org", constraint "*"
-/// - `go@>=1.22`       → "golang.org", constraint ">=1.22"
+/// - `go@>=1.22`       → "go.dev", constraint ">=1.22"
 /// - `node`            → "nodejs.org", constraint "*"
 #[derive(Debug, Clone)]
 pub struct PackageReq {
