@@ -65,6 +65,12 @@
   unpacked. A mismatch, or a bottle with no checksum, is refused.
   `BUCKETS_ALLOW_UNVERIFIED=1` accepts a missing checksum, never a mismatch.
 
+### Security — dependency advisories
+
+- `Cargo.lock`: rustls 0.23.49, rustls-webpki 0.103.17, webpki-roots 1.0.12,
+  url 2.5.9 (with form_urlencoded 1.2.3), serde_json 1.0.157. Clears 10
+  RustSec advisories; no manifest changes.
+
 ### Security — sandbox hardening (BUCKETS-17)
 
 - **Fail closed.** Without `bwrap`, `run`/`shell`/`build`/`gui`/`site`/
