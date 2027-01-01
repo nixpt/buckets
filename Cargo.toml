@@ -34,8 +34,11 @@ toml = "0.8"
 fd-lock = "4"
 shlex = "1"
 libc = "0.2"
+
 # Sandbox hardening (BUCKETS-17): cgroup v2 limits joined in the bwrap
 # process's pre_exec, and the seccomp BPF program handed to bwrap --seccomp.
+# Linux only: the crate is empty on Android, where these two refuse.
+[target.'cfg(target_os = "linux")'.dependencies]
 zandbox = "0.2.0"
 
 [profile.release]
