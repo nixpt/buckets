@@ -1,6 +1,6 @@
 //! Bottle download + extraction: fetch a `.tar.xz` bottle from the dist
-//! server, stream-decompress it into a temp directory, then atomically
-//! rename it into the cache (crash-safe — a killed download never leaves a
+//! server, check it against the server's `.sha256sum`, decompress it into a
+//! temp directory, then atomically rename it into the cache (crash-safe — a killed download never leaves a
 //! half-extracted directory `is_installed` would mistake for complete).
 
 use anyhow::{Context, Result};
@@ -214,7 +214,90 @@ fn map_download_ureq_error(err: ureq::Error, url: &str, project: &str) -> anyhow
     }
 }
 
-/// Install a package: download, extract, and cache it.
+/// Set to `1` to install a bottle whose checksum file the server doesn't have,
+/// e.g. from a private mirror. A bottle that doesn't match its checksum is
+/// refused either way.
+pub const ALLOW_UNVERIFIED_ENV: &str = "BUCKETS_ALLOW_UNVERIFIED";
+
+/// The sha256 (lowercase hex) that the server publishes for the bottle at
+/// `url`, or `None` when it has no checksum file. S3-style servers answer 403
+/// for a missing file.
+fn published_sha256(url: &str) -> Result<Option<String>> {
+    use std::io::Read;
+    let url = format!("{url}.sha256sum");
+    let response = match ureq::get(&url).call() {
+        Ok(res) => res,
+        Err(ureq::Error::Status(403 | 404, _)) => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("Failed to fetch the checksum {url}")),
+    };
+    let mut text = String::new();
+    response
+        .into_reader()
+        .take(4096)
+        .read_to_string(&mut text)
+        .with_context(|| format!("Failed to read the checksum {url}"))?;
+    parse_sha256sum(&text)
+        .map(Some)
+        .with_context(|| format!("{url} does not hold a sha256 checksum"))
+}
+
+/// `<64 hex digits>`, alone or followed by a file name as `sha256sum` prints it.
+fn parse_sha256sum(text: &str) -> Option<String> {
+    let hash = text.split_whitespace().next()?;
+    (hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
+}
+
+/// Copy `from` into `to` and return the sha256 of what was copied.
+fn copy_hashed(mut from: impl std::io::Read, to: &mut impl std::io::Write) -> std::io::Result<String> {
+    let mut hasher = ring::digest::Context::new(&ring::digest::SHA256);
+    let mut buf = vec![0u8; 64 * 1024];
+    loop {
+        let n = from.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+        to.write_all(&buf[..n])?;
+    }
+    Ok(hasher.finish().as_ref().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// Download the bottle at `url` into a temporary file in `dir` and check it
+/// against the checksum the server publishes. Nothing is unpacked before that.
+///
+/// This catches a damaged or cut-off download. It can't catch a server that
+/// was taken over, since the checksum comes from the same place.
+fn download_verified(url: &str, project: &str, dir: &Path, allow_unverified: bool) -> Result<fs::File> {
+    use std::io::Seek;
+    let response = ureq::get(url).call().map_err(|e| map_download_ureq_error(e, url, project))?;
+    let expected = published_sha256(url)?;
+    if expected.is_none() {
+        if !allow_unverified {
+            anyhow::bail!(
+                "The server has no checksum for '{project}' ({url}.sha256sum), so the download can't \
+                 be verified. Set {ALLOW_UNVERIFIED_ENV}=1 to install it anyway."
+            );
+        }
+        eprintln!("⚠ no checksum for {project} — installing it unverified ({ALLOW_UNVERIFIED_ENV}=1)");
+    }
+
+    let mut file = tempfile::tempfile_in(dir).context("Failed to create a temp file for the download")?;
+    let actual = copy_hashed(response.into_reader(), &mut file)
+        .with_context(|| format!("Download of {url} was interrupted"))?;
+    if let Some(expected) = expected {
+        if actual != expected {
+            anyhow::bail!(
+                "Checksum mismatch for '{project}' ({url}): the server lists sha256 {expected}, the \
+                 download has {actual}. Nothing was installed. Try again; if it stays, don't trust \
+                 this download."
+            );
+        }
+    }
+    file.rewind()?;
+    Ok(file)
+}
+
+/// Install a package: download, verify, extract, and cache it.
 ///
 /// Returns the `Installation` pointing to the cached directory.
 /// Uses a temp dir + atomic rename pattern for crash safety.
@@ -272,17 +355,14 @@ pub fn install(config: &Config, pkg: &Package) -> Result<Installation> {
     let url = config.bottle_url(&pkg.project, &version_str);
     eprintln!("↓ fetching {url}");
 
-    let response = match ureq::get(&url).call() {
-        Ok(res) => res,
-        Err(e) => return Err(map_download_ureq_error(e, &url, &pkg.project)),
-    };
+    let allow_unverified = std::env::var(ALLOW_UNVERIFIED_ENV).is_ok_and(|v| v == "1");
+    let bottle = download_verified(&url, &pkg.project, &project_dir, allow_unverified)?;
 
     // Stream decompression: XZ → tar → extract to temp dir
     let tempdir = tempfile::tempdir_in(&project_dir)
         .context("Failed to create temp directory for extraction")?;
 
-    let reader = response.into_reader();
-    let xz_decoder = xz2::read::XzDecoder::new(reader);
+    let xz_decoder = xz2::read::XzDecoder::new(bottle);
     let mut archive = tar::Archive::new(xz_decoder);
 
     archive.unpack(tempdir.path())
@@ -683,5 +763,17 @@ edition = "2021"
         assert_eq!(resolved.installations.len(), 2);
         assert!(resolved.env.contains_key("PYTHONPATH"));
         assert!(resolved.env.contains_key("NODE_PATH"));
+    }
+
+    #[test]
+    fn sha256sum_files_parse() {
+        let hex = "E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855";
+        for text in [hex.to_string(), format!("{hex}\n"), format!("{hex}  v1.2.3.tar.xz\n")] {
+            assert_eq!(parse_sha256sum(&text).as_deref(), Some(hex.to_lowercase().as_str()), "{text:?}");
+        }
+        for text in ["", "\n", "<html>not found</html>", &hex[1..], &format!("{hex}0"), &hex.replace('E', "g")] {
+            assert_eq!(parse_sha256sum(text), None, "{text:?}");
+        }
+        assert_eq!(copy_hashed(&b""[..], &mut Vec::new()).unwrap(), hex.to_lowercase());
     }
 }

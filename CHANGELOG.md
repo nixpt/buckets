@@ -30,6 +30,12 @@
 - zandbox 0.2's new-session default is turned off; `bwrap --new-session` still
   decides this, so `shell` keeps its terminal.
 
+### Security: downloads are verified
+
+- Every bottle is checked against the dist server's `.sha256sum` before it is
+  unpacked. A mismatch, or a bottle with no checksum, is refused.
+  `BUCKETS_ALLOW_UNVERIFIED=1` accepts a missing checksum, never a mismatch.
+
 ### Security — sandbox hardening (BUCKETS-17)
 
 - **Fail closed.** Without `bwrap`, `run`/`shell`/`build`/`gui`/`site`/
