@@ -47,7 +47,7 @@ milestones: [
     blocked_by: "BUCKETS-3 needs a real Termux/Android node to verify PRoot"
     tickets: ["BUCKETS-1", "BUCKETS-2", "BUCKETS-3"]
     depends_on: ["M1"]
-    version: "0.2.0"
+    version: "0.3.0"
     done_when: [
       { claim: "BUCKETS-1 and BUCKETS-2 (spike, ProotBackend) done", check: { kind: "tickets", ids: ["BUCKETS-1", "BUCKETS-2"], status: "Done" } },
       { claim: "PRoot verified on a real Termux/Android node (BUCKETS-3)", check: { kind: "tickets", ids: ["BUCKETS-3"], status: "Done" } },
