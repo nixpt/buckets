@@ -424,7 +424,8 @@ cargo test --test pkgx_names -- --ignored
 
 1. **Parse** spec → project + semver constraint
 2. **Resolve** alias → full pkgx project name
-3. **Collect companions** ��� auto-include deps (e.g. openssl for curl, cmake)
+3. **Collect companions** ��� auto-include deps (e.g. openssl for curl, a JDK
+   for gradle); two versions of a library when two tools link different ones
 4. **Resolve versions** → check cache first, then remote `versions.txt`
 5. **Install** → download `.tar.xz` bottle, XZ-decompress, extract, atomic rename
 6. **Symlink** → create `v*`, `v<major>`, `v<major.minor>` → latest version

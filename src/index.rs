@@ -42,7 +42,7 @@ impl Index {
         // libicu{i18n,uc,data}.so.73 all "not found" without these). Pinned,
         // not bare "openssl"/"icu4c" latest — 3.x openssl ships .so.3, not
         // .so.1.1, so an unpinned companion would still leave node broken.
-        companions.insert("nodejs.org", vec!["openssl@^1.1", "icu4c@^73"]);
+        companions.insert("nodejs.org", vec!["openssl@^1.1", "icu4c@^73", "zlib.net@^1"]);
 
         aliases.insert("python",  "python.org");
         provides.insert("python.org", vec!["python3", "python", "pip3", "pip", "venv"]);
@@ -69,7 +69,21 @@ impl Index {
         //   tk's own links (X11, zlib) are tcl-lang.org's companions below.
         companions.insert(
             "python.org",
-            vec!["openssl@^1.1", "invisible-island.net/ncurses@^6", "bytereef.org/mpdecimal@^2.5", "tcl-lang.org@~8.6"],
+            vec![
+                "openssl@^1.1",
+                "invisible-island.net/ncurses@^6",
+                "bytereef.org/mpdecimal@^2.5",
+                "tcl-lang.org@~8.6",
+                "zlib.net@^1",
+                "sourceware.org/bzip2@^1",
+                "tukaani.org/xz@^5",
+                "facebook.com/zstd@^1",
+                "libexpat.github.io@^2",
+                "sourceware.org/libffi@^3",
+                "sqlite.org@^3",
+                "gnu.org/readline@^8",
+                "github.com/besser82/libxcrypt@^4",
+            ],
         );
 
         // rust-lang.org's bottle ships rustc/rustfmt/clippy/rust-analyzer/
@@ -78,11 +92,11 @@ impl Index {
         // (`rust-lang.org/cargo`), so it's a companion, not bundled.
         aliases.insert("rust",    "rust-lang.org");
         provides.insert("rust-lang.org", vec!["rustc", "rustfmt", "rustdoc", "rust-analyzer"]);
-        companions.insert("rust-lang.org", vec!["rust-lang.org/cargo"]);
+        companions.insert("rust-lang.org", vec!["rust-lang.org/cargo", "zlib.net@^1", "facebook.com/zstd@^1"]);
         // cargo itself dynamically links openssl 1.1 (verified via ldd on a
         // real downloaded bottle, the same libcrypto/libssl.so.1.1 gap node
         // hit — see the nodejs.org companions comment above).
-        companions.insert("rust-lang.org/cargo", vec!["openssl@^1.1"]);
+        companions.insert("rust-lang.org/cargo", vec!["openssl@^1.1", "curl.se@^8", "libssh2.org@^1", "zlib.net@^1"]);
         provides.insert("rust-lang.org/cargo", vec!["cargo"]);
 
         aliases.insert("go",      "go.dev");
@@ -99,11 +113,46 @@ impl Index {
 
         aliases.insert("php",     "php.net");
         provides.insert("php.net", vec!["php", "phar", "phpize"]);
-        companions.insert("php.net", vec![]);
+        // Some of pkgx's php builds link icu 71, others 73. postgresql is for
+        // libpq, and kerberos for php 8.2 and 8.3.
+        companions.insert(
+            "php.net",
+            vec![
+                "openssl@^1.1",
+                "icu4c@^71",
+                "icu4c@^73",
+                "curl.se@^8",
+                "nghttp2.org@^1",
+                "zlib.net@^1",
+                "facebook.com/zstd@^1",
+                "sqlite.org@^3",
+                "gnome.org/libxml2@~2.13",
+                "gnome.org/libxslt@=1.1.43",
+                "gnu.org/libiconv@^1",
+                "thrysoee.dk/editline@^3",
+                "postgresql.org@^18",
+                "github.com/kkos/oniguruma@^6",
+                "gnu.org/gmp@^6",
+                "libpng.org@^1",
+                "libsodium.org@=1.0.18",
+                "pcre.org/v2@^10",
+                "kerberos.org@^1",
+                "sourceware.org/libffi@^3",
+            ],
+        );
 
         aliases.insert("ruby",    "ruby-lang.org");
         provides.insert("ruby-lang.org", vec!["ruby", "gem", "bundler", "irb"]);
-        companions.insert("ruby-lang.org", vec![]);
+        companions.insert(
+            "ruby-lang.org",
+            vec![
+                "rubygems.org@^4",
+                "openssl@^1.1",
+                "pyyaml.org@^0.2",
+                "zlib.net@^1",
+                "github.com/besser82/libxcrypt@^4",
+            ],
+        );
 
         aliases.insert("perl",    "perl.org");
         provides.insert("perl.org", vec!["perl", "cpan"]);
@@ -140,6 +189,7 @@ impl Index {
 
         aliases.insert("hg",      "mercurial-scm.org");
         provides.insert("mercurial-scm.org", vec!["hg"]);
+        companions.insert("mercurial-scm.org", vec!["python.org@~3.13"]);
 
         aliases.insert("svn",     "apache.org/subversion");
         provides.insert("apache.org/subversion", vec!["svn"]);
@@ -169,9 +219,11 @@ impl Index {
 
         aliases.insert("wget",    "gnu.org/wget");
         provides.insert("gnu.org/wget", vec!["wget"]);
+        companions.insert("gnu.org/wget", vec!["openssl@^1.1", "zlib.net@^1"]);
 
         aliases.insert("httpie",  "httpie.io");
         provides.insert("httpie.io", vec!["http"]);
+        companions.insert("httpie.io", vec!["python.org@~3.11"]);
 
         aliases.insert("websocat","crates.io/websocat");
         provides.insert("crates.io/websocat", vec!["websocat"]);
@@ -185,6 +237,7 @@ impl Index {
         // (jq's original author's domain) — verified live, "jqlang.org" 404s.
         aliases.insert("jq",      "stedolan.github.io/jq");
         provides.insert("stedolan.github.io/jq", vec!["jq"]);
+        companions.insert("stedolan.github.io/jq", vec!["github.com/kkos/oniguruma@^6"]);
 
         aliases.insert("yq",      "github.com/mikefarah/yq");
         provides.insert("github.com/mikefarah/yq", vec!["yq"]);
@@ -242,6 +295,7 @@ impl Index {
 
         aliases.insert("htop",    "htop.dev");
         provides.insert("htop.dev", vec!["htop"]);
+        companions.insert("htop.dev", vec!["invisible-island.net/ncurses@^6"]);
 
         // ══════════════════════════════════════════════���════════════
         // Build Tools
@@ -263,6 +317,7 @@ impl Index {
 
         aliases.insert("gradle",  "gradle.org");
         provides.insert("gradle.org", vec!["gradle"]);
+        companions.insert("gradle.org", vec!["openjdk.org"]);
 
         aliases.insert("bazel",   "github.com/bazelbuild/bazelisk");
         provides.insert("github.com/bazelbuild/bazelisk", vec!["bazel"]);
@@ -275,9 +330,11 @@ impl Index {
 
         aliases.insert("scons",   "scons.org");
         provides.insert("scons.org", vec!["scons"]);
+        companions.insert("scons.org", vec!["python.org@~3.11"]);
 
         aliases.insert("meson",   "mesonbuild.com");
         provides.insert("mesonbuild.com", vec!["meson"]);
+        companions.insert("mesonbuild.com", vec!["python.org@~3.12"]);
 
         // ═══════════════════════════════════════════════════════════
         // Package Managers
@@ -288,6 +345,7 @@ impl Index {
 
         aliases.insert("yarn",    "yarnpkg.com");
         provides.insert("yarnpkg.com", vec!["yarn"]);
+        companions.insert("yarnpkg.com", vec!["nodejs.org"]);
 
         aliases.insert("uv",      "astral.sh/uv");
         provides.insert("astral.sh/uv", vec!["uv", "uvx"]);
@@ -301,15 +359,42 @@ impl Index {
 
         aliases.insert("sqlite",  "sqlite.org");
         provides.insert("sqlite.org", vec!["sqlite3"]);
+        companions.insert("sqlite.org", vec!["zlib.net@^1", "gnu.org/readline@^8"]);
 
         aliases.insert("postgres","postgresql.org");
         provides.insert("postgresql.org", vec!["psql", "pg_dump", "pg_restore", "createdb"]);
+        companions.insert(
+            "postgresql.org",
+            vec![
+                "openssl@^1.1",
+                "icu4c@^73",
+                "zlib.net@^1",
+                "lz4.org@^1",
+                "gnu.org/readline@^8",
+                "gnome.org/libxml2@~2.13",
+                "gnome.org/libxslt@=1.1.43",
+            ],
+        );
 
         aliases.insert("mysql",   "mysql.com");
         provides.insert("mysql.com", vec!["mysql", "mysqldump"]);
+        companions.insert(
+            "mysql.com",
+            vec![
+                "openssl@^1.1",
+                "icu4c@^71",
+                "zlib.net@^1",
+                "facebook.com/zstd@^1",
+                "lz4.org@^1",
+                "curl.se@^8",
+                "protobuf.dev@^21",
+                "thrysoee.dk/editline@^3",
+            ],
+        );
 
         aliases.insert("redis",   "redis.io");
         provides.insert("redis.io", vec!["redis-cli", "redis-server"]);
+        companions.insert("redis.io", vec!["openssl@^1.1"]);
 
         aliases.insert("sqlite3", "sqlite.org");
 
@@ -350,6 +435,7 @@ impl Index {
 
         aliases.insert("zstd",    "facebook.com/zstd");
         provides.insert("facebook.com/zstd", vec!["zstd"]);
+        companions.insert("facebook.com/zstd", vec!["zlib.net@^1", "lz4.org@^1", "tukaani.org/xz@^5"]);
 
         aliases.insert("unzip",   "info-zip.org/unzip");
         provides.insert("info-zip.org/unzip", vec!["unzip"]);
@@ -370,12 +456,33 @@ impl Index {
 
         aliases.insert("neovim",  "neovim.io");
         provides.insert("neovim.io", vec!["nvim"]);
+        companions.insert("neovim.io", vec!["gnu.org/libiconv@^1"]);
 
         aliases.insert("vim",     "vim.org");
         provides.insert("vim.org", vec!["vim"]);
+        companions.insert(
+            "vim.org",
+            vec![
+                "invisible-island.net/ncurses@^6",
+                "zlib.net@^1",
+                "github.com/besser82/libxcrypt@^4",
+            ],
+        );
 
         aliases.insert("emacs",   "gnu.org/emacs");
         provides.insert("gnu.org/emacs", vec!["emacs"]);
+        companions.insert(
+            "gnu.org/emacs",
+            vec![
+                "invisible-island.net/ncurses@^6",
+                "zlib.net@^1",
+                "gnome.org/libxml2@~2.13",
+                "gnutls.org@^3",
+                "gnu.org/gmp@^6",
+                "tree-sitter.github.io@~0.25",
+                "gnu.org/gcc/libgccjit@^13",
+            ],
+        );
 
         aliases.insert("ssh",     "openssh.com");
         provides.insert("openssh.com", vec!["ssh", "scp", "sshd"]);
@@ -383,6 +490,7 @@ impl Index {
 
         aliases.insert("rsync",   "rsync.samba.org");
         provides.insert("rsync.samba.org", vec!["rsync"]);
+        companions.insert("rsync.samba.org", vec!["zlib.net@^1", "facebook.com/zstd@^1", "lz4.org@^1"]);
 
         aliases.insert("strace",  "strace.io");
         provides.insert("strace.io", vec!["strace"]);
@@ -405,6 +513,35 @@ impl Index {
         companions.insert(
             "apache.org/serf",
             vec!["apache.org/apr-util@^1", "openssl@^1.1", "zlib.net@^1", "kerberos.org@^1"],
+        );
+
+        // Libraries that the tools above link, and what those link in turn
+        // (readelf NEEDED on the newest x86-64 and aarch64 bottles). The tight
+        // pins are for the library names: libxml2.so.2 ends with 2.13, and
+        // libsodium.so.23 with 1.0.18. Every libgccjit is libgccjit.so.0, and
+        // 13 is the smallest download that is new enough for emacs 31.
+        companions.insert("gnu.org/readline", vec!["invisible-island.net/ncurses@^6"]);
+        companions.insert("thrysoee.dk/editline", vec!["invisible-island.net/ncurses@^6"]);
+        companions.insert("gnome.org/libxml2", vec!["zlib.net@^1"]);
+        companions.insert("gnome.org/libxslt", vec!["gnome.org/libxml2@~2.13"]);
+        companions.insert("libssh2.org", vec!["openssl@^1.1", "zlib.net@^1"]);
+        companions.insert("libpng.org", vec!["zlib.net@^1"]);
+        companions.insert(
+            "gnutls.org",
+            vec![
+                "freedesktop.org/p11-kit@^0",
+                "gnu.org/libidn2@^2",
+                "gnu.org/libunistring@^1",
+                "gnu.org/libtasn1@^4",
+                "gnu.org/nettle@^3",
+                "gnu.org/gmp@^6",
+            ],
+        );
+        companions.insert("freedesktop.org/p11-kit", vec!["sourceware.org/libffi@^3"]);
+        companions.insert("openjdk.org", vec!["zlib.net@^1"]);
+        companions.insert(
+            "gnu.org/gcc/libgccjit",
+            vec!["gnu.org/gmp@^6", "gnu.org/mpfr@^4", "gnu.org/mpc@^1", "zlib.net@^1"],
         );
 
         // tk's link chain (readelf NEEDED on the pkgx bottles, BUCKETS-19):
@@ -522,7 +659,21 @@ mod tests {
         let idx = Index::builtin();
         assert_eq!(
             idx.companions("python.org"),
-            &["openssl@^1.1", "invisible-island.net/ncurses@^6", "bytereef.org/mpdecimal@^2.5", "tcl-lang.org@~8.6"]
+            &[
+                "openssl@^1.1",
+                "invisible-island.net/ncurses@^6",
+                "bytereef.org/mpdecimal@^2.5",
+                "tcl-lang.org@~8.6",
+                "zlib.net@^1",
+                "sourceware.org/bzip2@^1",
+                "tukaani.org/xz@^5",
+                "facebook.com/zstd@^1",
+                "libexpat.github.io@^2",
+                "sourceware.org/libffi@^3",
+                "sqlite.org@^3",
+                "gnu.org/readline@^8",
+                "github.com/besser82/libxcrypt@^4",
+            ]
         );
     }
 

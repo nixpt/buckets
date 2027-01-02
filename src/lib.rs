@@ -30,6 +30,7 @@ pub mod index;
 pub mod install;
 pub mod inventory;
 pub mod lang_install;
+mod launcher;
 pub mod project;
 pub mod resolve;
 pub mod sandbox;

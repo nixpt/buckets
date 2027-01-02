@@ -21,7 +21,8 @@ protocol — see the README's "Features borrowed from pkgx" section.
 (cache inspection) → `inventory` (remote version lookup) → `install`
 (download/extract; both send requests through `http`, which applies the
 proxy, `NO_PROXY` and certificate settings) → `lang_install` (`npm:`/`pypi:`/`cargo:` installs, run
-under `sandbox` because they run package code) → `env` (compose PATH/etc.) → `sandbox` (bwrap process
+under `sandbox` because they run package code) → `launcher` (rewrites the
+start scripts of pkgx's Python tools, which can't run read-only) → `env` (compose PATH/etc.) → `sandbox` (bwrap process
 isolation — real containment, not just an isolated toolchain version) →
 `project` (git-clone/local-path source resolution + build-system
 detection for `buckets build`) → `worktree` (ephemeral git worktrees for

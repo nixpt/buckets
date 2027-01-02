@@ -50,7 +50,8 @@ pub fn compose_env(installations: &[Installation]) -> HashMap<String, String> {
 
         // lib/ + lib64/ — LD_LIBRARY_PATH
         let lib_dir = base.join("lib");
-        if lib_dir.exists() {
+        let spare = inst.pkg.project == "github.com/besser82/libxcrypt" && system_has("libcrypt.so.1");
+        if lib_dir.exists() && !spare {
             ld_library_path.push(lib_dir);
         }
         let lib64_dir = base.join("lib64");
@@ -95,6 +96,11 @@ pub fn compose_env(installations: &[Installation]) -> HashMap<String, String> {
         if inst.pkg.project.starts_with("pypi:") {
             pythonpath.push(base.clone());
         }
+        // hg is a script for Python, with its modules in its own lib/.
+        if inst.pkg.project == "mercurial-scm.org" {
+            let versions = std::fs::read_dir(base.join("lib")).into_iter().flatten().flatten();
+            pythonpath.extend(versions.map(|dir| dir.path().join("site-packages")).filter(|dir| dir.exists()));
+        }
         if inst.pkg.project.starts_with("npm:") {
             let nm = base.join("node_modules");
             if nm.exists() {
@@ -127,16 +133,38 @@ pub fn compose_env(installations: &[Installation]) -> HashMap<String, String> {
     #[cfg(target_os = "macos")]
     prepend_path(&mut env, "DYLD_FALLBACK_LIBRARY_PATH", &dedup_ordered(&dyld_fallback_path));
 
-    for inst in installations {
+    // In reverse, so that the first of two versions wins, as on PATH.
+    for inst in installations.iter().rev() {
         env.extend(project_env(inst));
     }
 
     env
 }
 
+/// Whether the system has a library of this name for this processor in the
+/// directories the sandbox shows. Used for libcrypt.so.1, which Debian and
+/// Ubuntu have and Fedora and Arch don't: pkgx's copy works, but every program
+/// that loads it prints "no version information available" first.
+fn system_has(library: &str) -> bool {
+    // e_machine in the ELF header; /usr/lib can hold 32-bit libraries.
+    let machine: u16 = match std::env::consts::ARCH {
+        "x86_64" => 62,
+        "aarch64" => 183,
+        _ => return false,
+    };
+    let multiarch = format!("/usr/lib/{}-linux-gnu", std::env::consts::ARCH);
+    ["/lib64", "/usr/lib64", "/lib", "/usr/lib", &multiarch].iter().any(|dir| {
+        let mut header = [0u8; 20];
+        std::fs::File::open(std::path::Path::new(dir).join(library))
+            .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut header))
+            .is_ok_and(|()| header.starts_with(b"\x7fELF") && header[18..] == machine.to_le_bytes())
+    })
+}
+
 /// Variables that point a tool at its own files, for the ones with the path
 /// of pkgx's build machine compiled in. Without them zsh has no modules or
-/// completion, and `git init` warns about missing templates.
+/// completion, `git init` warns about missing templates, htop doesn't know the
+/// terminal, vim has no defaults or help, and emacs stops at the start.
 fn project_env(inst: &Installation) -> Vec<(String, String)> {
     let under = |dir: &str| inst.path.join(dir).to_string_lossy().into_owned();
     let vars = match inst.pkg.project.as_str() {
@@ -144,6 +172,22 @@ fn project_env(inst: &Installation) -> Vec<(String, String)> {
         "zsh.sourceforge.io" => {
             let modules = format!("lib/zsh/{}", crate::types::dist_version_string(&inst.pkg.version));
             vec![("FPATH", under("functions")), ("MODULE_PATH", under(&modules))]
+        }
+        // The machine's own entries first: they include its terminal's.
+        "invisible-island.net/ncurses" => {
+            vec![("TERMINFO_DIRS", format!("/usr/share/terminfo:/lib/terminfo:{}", under("share/terminfo")))]
+        }
+        // irb, and every installed gem, need RubyGems, which pkgx splits off.
+        "rubygems.org" => vec![("RUBYLIB", under("lib"))],
+        "vim.org" => vec![("VIM", under("share/vim"))],
+        "gnu.org/emacs" => {
+            let libexec = format!("libexec/emacs/{}.{}", inst.pkg.version.major, inst.pkg.version.minor);
+            vec![
+                ("EMACSLOADPATH", under("share/emacs/lisp")),
+                ("EMACSDATA", under("share/emacs/etc")),
+                ("EMACSDOC", under("share/emacs/etc")),
+                ("EMACSPATH", under(&libexec)),
+            ]
         }
         _ => vec![],
     };
@@ -304,6 +348,40 @@ mod tests {
         assert_eq!(env["GIT_TEMPLATE_DIR"], "/b/git-scm.org/share/git-core/templates");
         assert_eq!(env["FPATH"], "/b/zsh.sourceforge.io/functions");
         assert_eq!(env["MODULE_PATH"], "/b/zsh.sourceforge.io/lib/zsh/5.9.3");
+    }
+
+    #[test]
+    fn tools_find_their_runtime_files() {
+        let at = |project: &str, major, minor| Installation {
+            pkg: Package { project: project.into(), version: semver::Version::new(major, minor, 0) },
+            path: PathBuf::from("/b").join(project),
+        };
+        let env = compose_env(&[at("gnu.org/emacs", 31, 1), at("vim.org", 9, 2), at("invisible-island.net/ncurses", 6, 6)]);
+        assert_eq!(env["EMACSPATH"], "/b/gnu.org/emacs/libexec/emacs/31.1");
+        assert_eq!(env["VIM"], "/b/vim.org/share/vim");
+        assert!(env["TERMINFO_DIRS"].ends_with(":/b/invisible-island.net/ncurses/share/terminfo"));
+
+        // Two versions in one bucket: the first one's files, as on PATH.
+        let mut older = at("vim.org", 8, 0);
+        older.path = "/old".into();
+        assert_eq!(compose_env(&[at("vim.org", 9, 2), older])["VIM"], "/b/vim.org/share/vim");
+    }
+
+    #[test]
+    fn hg_modules_are_on_pythonpath() {
+        let dir = tempfile::tempdir().unwrap();
+        let modules = dir.path().join("lib/python3.13/site-packages");
+        std::fs::create_dir_all(&modules).unwrap();
+        let pkg = Package { project: "mercurial-scm.org".into(), version: semver::Version::new(7, 2, 6) };
+        let env = compose_env(&[Installation { pkg, path: dir.path().to_path_buf() }]);
+        assert!(env["PYTHONPATH"].split(':').any(|p| p == modules.to_str().unwrap()), "{}", env["PYTHONPATH"]);
+    }
+
+    #[test]
+    fn system_library_check_reads_the_processor() {
+        #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "x86_64"))]
+        assert!(system_has("libc.so.6"));
+        assert!(!system_has("libno-such-thing.so.1"));
     }
 
     #[test]

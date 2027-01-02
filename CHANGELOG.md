@@ -16,6 +16,29 @@
 - `buckets build` reads the `go` line in `go.mod` as a minimum, which is what
   Go means by it.
 
+### Fixed: cargo, php, ruby and 14 other tools start on a bare Linux machine
+
+- These installed but didn't start, or only partly worked, unless the machine
+  happened to have their libraries or a matching Python, Java or Node: rust
+  (cargo), php, ruby, wget, htop, postgres, mysql, redis, neovim, vim, emacs,
+  gradle, hg, httpie, scons, yarn and meson. Each now brings what it needs, so
+  its first install downloads more: 45 to 70 MB for php, emacs, hg, httpie,
+  scons, meson and yarn (280 MB for emacs on ARM), 175 MB for gradle's Java,
+  less than 30 MB for the others.
+- node, python, sqlite, zstd, rsync and jq no longer count on the machine's
+  zlib, readline and similar libraries. In `python`, the `sqlite3`, `ctypes`,
+  `lzma`, `bz2` and `readline` modules always load.
+- ruby comes with `gem`, `bundle` and `irb`.
+- vim and emacs find their own runtime files, and terminal programs their
+  terminal descriptions.
+- httpie, scons and meson start from a read-only bucket: buckets replaces
+  pkgx's launcher for them, also in ones you already have. They and hg run with
+  the Python they were made for, even next to another one (`python@3.12 scons`).
+- Two tools in one bucket that link different versions of a library, such as
+  `node mysql`, each get their own. Until now the second tool lost.
+- Still open: the postgres server (`initdb`, `postgres`) needs `--no-sandbox`,
+  because the sandbox has no list of users. `psql` works, with `-U`.
+
 ### Fixed: git, go, ripgrep and 27 other tools install again
 
 - 30 of the built-in tools pointed at pkgx projects that don't exist, so
