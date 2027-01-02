@@ -178,7 +178,8 @@ fn node_scripts(source_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// `go.mod`'s `go 1.22` directive line, if present.
+/// `go.mod`'s `go 1.22` directive line, if present. It names the oldest Go
+/// that works, so a newer 1.x is fine and may be all pkgx has.
 fn go_toolchain_spec(source_dir: &Path) -> String {
     std::fs::read_to_string(source_dir.join("go.mod"))
         .ok()
@@ -186,7 +187,7 @@ fn go_toolchain_spec(source_dir: &Path) -> String {
             s.lines()
                 .find_map(|l| l.trim().strip_prefix("go ").map(|v| v.trim().to_string()))
         })
-        .map(|v| format!("go@{v}"))
+        .map(|v| format!("go@^{v}"))
         .unwrap_or_else(|| "go".to_string())
 }
 
@@ -274,7 +275,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), "go.mod", "module example.com/x\n\ngo 1.22\n");
         let plan = detect(dir.path()).unwrap();
-        assert_eq!(plan.toolchain_specs, vec!["go@1.22"]);
+        assert_eq!(plan.toolchain_specs, vec!["go@^1.22"]);
         assert_eq!(plan.build_cmd, vec!["go", "build", "./..."]);
     }
 

@@ -12,10 +12,12 @@ mod config;
 mod env;
 mod eval;
 mod gui;
+mod http;
 mod index;
 mod install;
 mod inventory;
 mod lang_install;
+mod launcher;
 mod project;
 mod resolve;
 // Library API (sandboxed_command, Sandbox::backend, ...) the CLI itself

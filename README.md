@@ -380,11 +380,12 @@ itself (a separate, one-time `cargo build`, not part of this command).
 
 | Spec | Meaning |
 |---|---|
-| `node@20` | Node.js 20.x (latest in `^20` range) |
-| `python@=3.11.0` | Exact Python 3.11.0 |
+| `node@20` | Newest Node.js 20.x |
+| `python@3.12` | Newest Python 3.12.x, never 3.13 |
+| `python@3.11.0` or `python@=3.11.0` | Exactly Python 3.11.0 |
 | `rust@latest` | Latest stable Rust |
 | `node` | Latest (same as `@latest`) |
-| `go@^1.22` | Standard caret semver |
+| `go@^1.22` | Newest 1.x, from 1.22 on (caret semver) |
 | `go@>=1.22` | Greater-or-equal |
 | `rust@~1.70` | Tilde (patch-level) semver |
 
@@ -395,25 +396,36 @@ itself (a separate, one-time `cargo build`, not part of this command).
 | `node` | `nodejs.org` |
 | `python` | `python.org` |
 | `rust` | `rust-lang.org` |
-| `go` | `golang.org` |
-| `git` | `git-scm.com` |
+| `go` | `go.dev` |
+| `git` | `git-scm.org` |
 | `cmake` | `cmake.org` |
-| `ripgrep` / `rg` | `BurntSushi/ripgrep` |
+| `ripgrep` / `rg` | `crates.io/ripgrep` |
 | `curl` | `curl.se` |
-| `gh` | `github.com/cli` |
-| `docker` | `docker.com` |
+| `gh` | `cli.github.com` |
+| `docker` | `docker.com/cli` |
 | `kubectl` | `kubernetes.io/kubectl` |
 | `terraform` | `terraform.io` |
-| `aws` | `amazon.com/aws-cli` |
 | `neovim` | `neovim.io` |
-| `tmux` | `tmux.github.io` |
+| `tmux` | `github.com/tmux/tmux` |
 | ... and 45+ more | See `src/index.rs` |
+
+Not available: `dash`, `less` and `screen`, which pkgx doesn't package, and
+`aws` and `pipx`, whose pkgx packages only start through the `pkgx` program.
+buckets says so instead of failing on a download.
+
+pkgx renames projects now and then. This asks its server about every name in
+the table:
+
+```bash
+cargo test --test pkgx_names -- --ignored
+```
 
 ## How it works
 
 1. **Parse** spec → project + semver constraint
 2. **Resolve** alias → full pkgx project name
-3. **Collect companions** ��� auto-include deps (e.g. openssl for curl, cmake)
+3. **Collect companions** ��� auto-include deps (e.g. openssl for curl, a JDK
+   for gradle); two versions of a library when two tools link different ones
 4. **Resolve versions** → check cache first, then remote `versions.txt`
 5. **Install** → download `.tar.xz` bottle, XZ-decompress, extract, atomic rename
 6. **Symlink** → create `v*`, `v<major>`, `v<major.minor>` → latest version
@@ -456,6 +468,9 @@ itself (a separate, one-time `cargo build`, not part of this command).
 | `BUCKETS_DIST_URL` | `https://dist.pkgx.dev` | Distribution server URL |
 | `BUCKETS_CACHE_DIR` | `~/.cache/buckets/` or `~/.buckets/` | Local cache directory |
 | `BUCKETS_WORKTREE_DIR` | sibling of the source repo | Parent directory for `worktree create` (see below) |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` | none | Proxy for downloads, in upper or lower case (`http://`, `socks4://` or `socks5://`) |
+| `NO_PROXY` | none | Hosts, IP addresses and CIDR ranges to reach without the proxy |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | the system's store | Extra certificate authorities to trust for downloads |
 
 `BUCKETS_WORKTREE_DIR` defaults to creating each worktree as a sibling of
 its source repo (`/path/to/repo-my-branch` next to `/path/to/repo`), not
